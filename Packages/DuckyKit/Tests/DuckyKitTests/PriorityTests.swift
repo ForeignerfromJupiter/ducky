@@ -1,0 +1,192 @@
+import Foundation
+import Testing
+@testable import DuckyKit
+
+private func settings(recording devices: [AudioDevice], autoSwitch: Bool = true) -> AppSettings {
+    var settings = AppSettings(autoSwitch: autoSwitch)
+    for device in devices { settings.devices[device.uid] = DeviceRecord(device: device) }
+    DevicePriority.normalize(&settings)
+    return settings
+}
+
+@Suite("Priority lists")
+struct PriorityListTests {
+    @Test func defaultOutputOrderMatchesPRD() {
+        // PRD media list: aux, then Bluetooth, then BenQ, then MacBook speakers.
+        let s = settings(recording: Fixtures.all)
+        #expect(s.outputPriority == [
+            Fixtures.headphones.uid, Fixtures.sony.uid, Fixtures.benq.uid, Fixtures.speakers.uid,
+            Fixtures.aggregate.uid, Fixtures.teams.uid,
+        ])
+    }
+
+    @Test func defaultInputOrderPrefersHeadsetMicThenMacBook() {
+        let s = settings(recording: Fixtures.all)
+        #expect(s.inputPriority == [Fixtures.sonyMic.uid, Fixtures.mic.uid, Fixtures.iPhoneMic.uid, Fixtures.teams.uid])
+    }
+
+    @Test func newDeviceIsInsertedByRankWithoutDisturbingUserOrder() {
+        var s = settings(recording: [Fixtures.benq, Fixtures.speakers])
+        s.outputPriority = [Fixtures.speakers.uid, Fixtures.benq.uid] // user put speakers first
+        s.devices[Fixtures.sony.uid] = DeviceRecord(device: Fixtures.sony)
+        s.devices[Fixtures.headphones.uid] = DeviceRecord(device: Fixtures.headphones)
+        DevicePriority.normalize(&s)
+        // Each new device goes before the first existing device that ranks lower.
+        #expect(s.outputPriority == [Fixtures.headphones.uid, Fixtures.sony.uid, Fixtures.speakers.uid, Fixtures.benq.uid])
+    }
+
+    @Test func forgottenDevicesLeaveTheLists() {
+        var s = settings(recording: [Fixtures.benq, Fixtures.sony])
+        s.devices[Fixtures.sony.uid] = nil
+        DevicePriority.normalize(&s)
+        #expect(s.outputPriority == [Fixtures.benq.uid])
+    }
+
+    @Test func preferredSkipsDisconnectedAndHiddenDevices() {
+        var s = settings(recording: Fixtures.all)
+        s.devices[Fixtures.headphones.uid]?.hidden = true
+        let snapshot = Fixtures.snapshot(devices: [Fixtures.benq, Fixtures.speakers, Fixtures.mic, Fixtures.headphones])
+        #expect(DevicePriority.preferredDevice(for: .output, snapshot: snapshot, settings: s)?.uid == Fixtures.benq.uid)
+        #expect(DevicePriority.preferredDevice(for: .input, snapshot: snapshot, settings: s)?.uid == Fixtures.mic.uid)
+    }
+
+    @Test func preferredFallsBackToRankForUnrecordedDevices() {
+        let snapshot = Fixtures.snapshot(devices: [Fixtures.speakers, Fixtures.benq])
+        #expect(DevicePriority.preferredDevice(for: .output, snapshot: snapshot, settings: AppSettings())?.uid == Fixtures.benq.uid)
+    }
+
+    @Test func moveInVisibleListKeepsHiddenSlots() {
+        // Full list: A, hidden H, B, C. Visible: A, B, C. Drag C to the top.
+        let moved = DevicePriority.move(visible: ["A", "B", "C"], fromOffsets: IndexSet(integer: 2), toOffset: 0, in: ["A", "H", "B", "C"])
+        #expect(moved == ["C", "H", "A", "B"])
+    }
+
+    @Test func moveDownUsesSwiftUIOffsetSemantics() {
+        // SwiftUI's onMove passes the destination *before* removal: moving A below B is toOffset 2.
+        #expect(DevicePriority.move(visible: ["A", "B", "C"], fromOffsets: IndexSet(integer: 0), toOffset: 2, in: ["A", "B", "C"]) == ["B", "A", "C"])
+    }
+
+    @Test func entriesHideHiddenDevicesAndKeepDisconnected() {
+        let s = settings(recording: Fixtures.all)
+        let snapshot = Fixtures.snapshot(devices: [Fixtures.benq, Fixtures.speakers, Fixtures.mic])
+        let outputs = DevicePriority.entries(for: .output, snapshot: snapshot, settings: s)
+        #expect(outputs.map(\.uid) == [Fixtures.headphones.uid, Fixtures.sony.uid, Fixtures.benq.uid, Fixtures.speakers.uid, Fixtures.aggregate.uid])
+        #expect(outputs.filter(\.isConnected).map(\.uid) == [Fixtures.benq.uid, Fixtures.speakers.uid])
+        #expect(outputs.first { $0.uid == Fixtures.benq.uid }?.isActive == true)
+    }
+
+    @MainActor @Test func storeBuildsListsForOldSettingsFiles() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "AudioRouterTests-\(UUID().uuidString)/settings.json")
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let json = #"{ "devices": { "BuiltInSpeakerDevice": { "lastKnownName": "MacBook Pro Speakers", "transport": "bltn", "hasOutput": true } } }"#
+        try Data(json.utf8).write(to: url)
+        let s = SettingsStore(fileURL: url).settings
+        #expect(s.outputPriority == ["BuiltInSpeakerDevice"])
+        #expect(s.autoSwitch)
+        // …and written back, so the CLI and the next launch see the same lists.
+        let saved = try JSONDecoder().decode(AppSettings.self, from: Data(contentsOf: url))
+        #expect(saved.outputPriority == ["BuiltInSpeakerDevice"])
+    }
+}
+
+@Suite("Auto-switch engine")
+struct AutoSwitchEngineTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    let desk = [Fixtures.benq, Fixtures.speakers, Fixtures.mic]
+
+    @Test func connectingHeadsetSwitchesOutputAndInputToIt() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let old = Fixtures.snapshot(devices: desk)
+        let new = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic])
+        let switches = engine.evaluate(old: old, new: new, settings: s, now: t0)
+        #expect(switches == [.output: Fixtures.sony.uid, .input: Fixtures.sonyMic.uid])
+    }
+
+    @Test func userOrderingTheMacBookMicFirstKeepsIt() {
+        var engine = AutoSwitchEngine()
+        var s = settings(recording: Fixtures.all)
+        s.inputPriority = [Fixtures.mic.uid, Fixtures.sonyMic.uid]
+        let old = Fixtures.snapshot(devices: desk)
+        // macOS moved the input to the headset mic as the headset connected (observed on macOS 27).
+        let new = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], input: Fixtures.sonyMic)
+        let switches = engine.evaluate(old: old, new: new, settings: s, now: t0)
+        #expect(switches[.input] == Fixtures.mic.uid)
+    }
+
+    @Test func macOSLateSwitchInsideWindowIsUndone() {
+        var engine = AutoSwitchEngine()
+        var s = settings(recording: Fixtures.all)
+        s.inputPriority = [Fixtures.mic.uid, Fixtures.sonyMic.uid]
+        let before = Fixtures.snapshot(devices: desk)
+        let connected = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.sony)
+        _ = engine.evaluate(old: before, new: connected, settings: s, now: t0)
+        // 1 s later macOS switches the input by itself.
+        let hijacked = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.sony, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: connected, new: hijacked, settings: s, now: t0 + 1)[.input] == Fixtures.mic.uid)
+    }
+
+    @Test func manualChangeAfterWindowIsRespected() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let before = Fixtures.snapshot(devices: desk)
+        let connected = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.sony, input: Fixtures.sonyMic)
+        _ = engine.evaluate(old: before, new: connected, settings: s, now: t0)
+        // 10 s later the user picks the monitor in Control Center.
+        let manual = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.benq, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: connected, new: manual, settings: s, now: t0 + 10).isEmpty)
+    }
+
+    @Test func manualMenuSelectionClosesTheWindow() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let before = Fixtures.snapshot(devices: desk)
+        let connected = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.sony, input: Fixtures.sonyMic)
+        _ = engine.evaluate(old: before, new: connected, settings: s, now: t0)
+        engine.userDidSelect(.output)
+        let manual = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.benq, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: connected, new: manual, settings: s, now: t0 + 0.5).isEmpty)
+    }
+
+    @Test func disconnectingTheActiveOutputFallsBackByPriority() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let old = Fixtures.snapshot(devices: desk + [Fixtures.headphones], output: Fixtures.headphones)
+        // Aux unplugged; macOS picked the MacBook speakers.
+        let new = Fixtures.snapshot(devices: desk, output: Fixtures.speakers)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0) == [.output: Fixtures.benq.uid])
+    }
+
+    @Test func hiddenDeviceConnectingDoesNotWinButMacOSSwitchIsUndone() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let old = Fixtures.snapshot(devices: desk)
+        let new = Fixtures.snapshot(devices: desk + [Fixtures.iPhoneMic], input: Fixtures.iPhoneMic)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0) == [.input: Fixtures.mic.uid])
+    }
+
+    @Test func nothingHappensWhenAutoSwitchIsOff() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all, autoSwitch: false)
+        let old = Fixtures.snapshot(devices: desk)
+        let new = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic])
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0).isEmpty)
+    }
+
+    @Test func launchSnapshotNeverSwitches() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let first = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic])
+        #expect(engine.evaluate(old: AudioSnapshot(), new: first, settings: s, now: t0).isEmpty)
+    }
+
+    @Test func volumeOnlyChangesDoNothing() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        var old = Fixtures.snapshot(devices: desk, output: Fixtures.speakers)
+        old.defaultOutputVolume = OutputVolume(level: 0.5)
+        var new = old
+        new.defaultOutputVolume = OutputVolume(level: 0.6)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0).isEmpty)
+    }
+}

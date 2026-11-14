@@ -1,0 +1,70 @@
+import Foundation
+import UserNotifications
+
+/// Posts the "switch devices for this call?" suggestion as a notification with Switch / Not now
+/// buttons. Notifications never take focus, so they're safe mid-call. Permission is asked the
+/// first time a suggestion is shown.
+@MainActor
+final class CallNotifier: NSObject, UNUserNotificationCenterDelegate {
+    private static let category = "CALL_SWITCH"
+    private static let switchAction = "SWITCH"
+    private static let dismissAction = "NOT_NOW"
+    private static let identifier = "call-switch-suggestion"
+
+    var onSwitch: (() -> Void)?
+    var onDismiss: (() -> Void)?
+    private var askedForPermission = false
+
+    override init() {
+        super.init()
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([
+            UNNotificationCategory(
+                identifier: Self.category,
+                actions: [
+                    UNNotificationAction(identifier: Self.switchAction, title: "Switch"),
+                    UNNotificationAction(identifier: Self.dismissAction, title: "Not now"),
+                ],
+                intentIdentifiers: []
+            )
+        ])
+    }
+
+    func postSuggestion(callApps: String, devices: String) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            if !askedForPermission {
+                askedForPermission = true
+                _ = try? await center.requestAuthorization(options: [.alert])
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "On a call · \(callApps)"
+            content.body = "Switch to \(devices) for this call?"
+            content.categoryIdentifier = Self.category
+            content.interruptionLevel = .timeSensitive
+            try? await center.add(UNNotificationRequest(identifier: Self.identifier, content: content, trigger: nil))
+        }
+    }
+
+    func removeSuggestion() {
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [Self.identifier])
+        center.removePendingNotificationRequests(withIdentifiers: [Self.identifier])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let action = response.actionIdentifier
+        await MainActor.run {
+            switch action {
+            case Self.switchAction: onSwitch?()
+            case Self.dismissAction, UNNotificationDismissActionIdentifier: onDismiss?()
+            default: break // clicking the banner itself just leaves the choice open in the popover
+            }
+        }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .list]
+    }
+}

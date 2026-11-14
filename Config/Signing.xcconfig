@@ -1,0 +1,23 @@
+// Code signing.
+//
+// By default Ducky builds with an ad-hoc signature ("Sign to Run Locally"), so anyone can
+// build and run it without an Apple account. macOS then asks for permissions (System Audio
+// Recording, Accessibility) again after each rebuild, because an ad-hoc app's identity
+// changes with every build.
+//
+// To sign with your own Apple team instead, create Config/Signing.local.xcconfig (git-ignored)
+// containing:
+//
+//   DEVELOPMENT_TEAM = YOUR_TEAM_ID
+//   CODE_SIGN_IDENTITY = Apple Development
+//
+// and, if your team can't register Ducky's bundle ID, also:
+//
+//   DUCKY_BUNDLE_ID = com.yourname.ducky
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+DUCKY_BUNDLE_ID = com.ashik.audiorouter
+
+#include? "Signing.local.xcconfig"

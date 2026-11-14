@@ -1,4 +1,4 @@
-<img src="assets/icon.png" width="128" alt="Ducky app icon">
+<img src="docs/images/icon.png" width="128" alt="Ducky app icon">
 
 # Ducky: audio router and per-app volume control for Mac
 
@@ -6,16 +6,16 @@
 
 Use it to move sound between your Mac's speakers, AirPods and other Bluetooth headphones, USB and aux devices, and external monitors; to turn one app down without touching the others; and to stop macOS jumping to the wrong microphone.
 
-**[Download Ducky for Mac](https://github.com/ForeignerfromJupiter/ducky/releases/latest)** · free · macOS 15 or later · Apple Silicon and Intel
+**[Download Ducky for Mac](https://github.com/ForeignerfromJupiter/ducky/releases/latest)** · free and open source (MIT) · macOS 15 or later · Apple Silicon and Intel
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/popover-everyday-dark.png">
-    <img src="assets/screenshots/popover-everyday-light.png" width="400" alt="Ducky's menu bar menu: Brave (YouTube Music) and Music share a BenQ monitor, each with its own volume slider">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/popover-everyday-dark.png">
+    <img src="docs/images/screenshots/popover-everyday-light.png" width="400" alt="Ducky's menu bar menu: Brave (YouTube Music) and Music share a BenQ monitor, each with its own volume slider">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/popover-call-dark.png">
-    <img src="assets/screenshots/popover-call-light.png" width="400" alt="Ducky during a WhatsApp call: Music is lowered automatically and Ducky offers to move the call to the MacBook speakers">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/popover-call-dark.png">
+    <img src="docs/images/screenshots/popover-call-light.png" width="400" alt="Ducky during a WhatsApp call: Music is lowered automatically and Ducky offers to move the call to the MacBook speakers">
   </picture>
 </p>
 
@@ -58,7 +58,7 @@ Monitors connected over DisplayPort or HDMI usually have no volume control in ma
 Not yet. Ducky shows which app is playing on which device and gives each its own volume; apps still play on the output macOS (or the app itself) chooses.
 
 **Is Ducky free? Does it work on Apple Silicon and Intel?**
-Yes, it's free, and it runs on both, on macOS 15 or later.
+Yes, it's free and open source, and it runs on both, on macOS 15 or later.
 
 ## Permissions
 
@@ -81,3 +81,42 @@ Everything happens on your Mac. Ducky has no account and no analytics. Its only 
 - Two tabs in the same browser playing on the same device share one volume.
 - macOS can't tell what's plugged into a monitor's headphone jack; name the monitor and pick an icon for it in Settings › Devices.
 - Early release: expect rough edges. Feedback is welcome in [Issues](https://github.com/ForeignerfromJupiter/ducky/issues).
+
+## Build it yourself
+
+You need macOS 15 or later, Xcode 27 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`). No Apple account is needed.
+
+```bash
+git clone https://github.com/ForeignerfromJupiter/ducky.git
+cd ducky
+scripts/build.sh                                   # generates the Xcode project; Debug build of the app and the `ducky` tool
+swift test --package-path Packages/DuckyKit        # unit tests
+scripts/install.sh                                 # Release build → /Applications/Ducky.app
+```
+
+Your build is signed ad-hoc, so macOS asks for System Audio Recording and Accessibility again after each rebuild. To sign with your own Apple team instead, see the top of `Config/Signing.xcconfig`.
+
+The `ducky` command-line tool (`build/DerivedData/Build/Products/Debug/ducky`) shows what the app sees:
+
+```bash
+ducky list                    # devices, defaults, visibility
+ducky watch                   # live, timestamped changes
+ducky apps                    # apps playing / using the mic, and where
+ducky set-output "MacBook"    # switch by name, part of a name, or UID
+ducky volume 40 speakers      # hardware volume
+ducky ddc 30                  # monitor volume over DDC
+ducky bench                   # timings; checks incremental reads match full reads
+```
+
+## Contributing
+
+Bug reports, fixes and support for devices you own are welcome. Start with:
+
+- [`ARCHITECTURE.md`](ARCHITECTURE.md): how the app fits together.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): building, testing and the rules of the codebase.
+- [`CLAUDE.md`](CLAUDE.md): detailed conventions, written for AI coding assistants and useful for people too.
+- [`docs/TESTING.md`](docs/TESTING.md): manual hardware checklists; [`docs/NOTES.md`](docs/NOTES.md): findings and ideas for later; [`docs/PRD.md`](docs/PRD.md): the original requirements (from when Ducky was called "Audio Router").
+
+## License
+
+[MIT](LICENSE). Use it, change it, ship it.
