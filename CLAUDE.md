@@ -9,7 +9,7 @@ from AudioRouterKit to DuckyKit on Nov 9. Kept on purpose: bundle ID `com.ashik.
 (macOS ties Accessibility, System Audio Recording, launch at login and the settings file to it),
 `~/Library/Application Support/AudioRouter/settings.json`, and the `com.ashik.audiorouter` log
 subsystem. Don't rename those without a migration plan.
-**Status (Nov 14, 2026):** shipped 0.2.2 publicly (0.2.1 crash reports; 0.2.2 DDC re-lookup, 17 ms taps). Done: switching,
+**Status (Dec 3, 2026):** shipped 0.2.3 publicly (0.2.1 crash reports; 0.2.2 DDC re-lookup, 17 ms taps; 0.2.3 self-update, mic follows the sound). Done: switching,
 auto-switch, lock, apps per device, browser tab names, monitor volume over DDC, per-app volume
 (process taps), lowering other apps during calls, suggesting to move calls off speakers, update
 checks with self-install, crash reports, mic follows the sound. Next: Brave extension for per-tab volume; BenQ brightness/contrast (DDC).
