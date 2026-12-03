@@ -33,6 +33,19 @@ public struct AppVersion: Comparable, Sendable, CustomStringConvertible {
 public struct AvailableUpdate: Equatable, Sendable {
     public let version: String
     public let pageURL: URL
+    /// `Ducky-<version>.zip` and its `.sha256`, when the release has both (needed to install in place).
+    public let downloadURL: URL?
+    public let checksumURL: URL?
+
+    public init(version: String, pageURL: URL, downloadURL: URL? = nil, checksumURL: URL? = nil) {
+        self.version = version
+        self.pageURL = pageURL
+        self.downloadURL = downloadURL
+        self.checksumURL = checksumURL
+    }
+
+    /// Whether Ducky can download and install this release itself.
+    public var canInstall: Bool { downloadURL != nil && checksumURL != nil }
 }
 
 /// Asks the public GitHub repo for its latest release. Sends no data about the user or Mac: a
@@ -45,6 +58,12 @@ public enum UpdateChecker {
         let tag_name: String
         let html_url: URL
         let draft: Bool
+        let assets: [Asset]?
+    }
+
+    struct Asset: Decodable {
+        let name: String
+        let browser_download_url: URL
     }
 
     /// The update if the latest release is newer than `current`; nil if up to date.
@@ -62,6 +81,13 @@ public enum UpdateChecker {
         let release = try JSONDecoder().decode(Release.self, from: data)
         guard !release.draft, let latest = AppVersion(release.tag_name), let installed = AppVersion(current),
               installed < latest else { return nil }
-        return AvailableUpdate(version: latest.description, pageURL: release.html_url)
+        let zipName = "Ducky-\(latest.description).zip"
+        let assets = release.assets ?? []
+        // Only GitHub's own download host: a release page can't point the installer elsewhere.
+        func url(named name: String) -> URL? {
+            assets.first { $0.name == name && $0.browser_download_url.host() == "github.com" && $0.browser_download_url.scheme == "https" }?.browser_download_url
+        }
+        return AvailableUpdate(version: latest.description, pageURL: release.html_url,
+                               downloadURL: url(named: zipName), checksumURL: url(named: zipName + ".sha256"))
     }
 }

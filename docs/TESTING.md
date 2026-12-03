@@ -185,6 +185,19 @@ Tip: any app using the mic counts as a call, e.g. recording in Voice Memos.
       input, Ducky puts the locked mic back. Unlock → normal.
 - [ ] Settings › General › Updates: "Check Now" says up to date (or offers the new version).
 
+## Self-update
+
+- [ ] `ducky update 0.2.1` → finds the latest release, "verified: Ducky.app … (checksum, Developer ID
+      signature …)". Nothing installed.
+- [ ] Quit the installed Ducky. `ditto build/DerivedData/Build/Products/Debug/Ducky.app <scratch>/Ducky.app`,
+      `open <scratch>/Ducky.app --args --debug-update-from 0.2.1`, leave the popover closed → within
+      ~10 s Ducky quits and reopens; `<scratch>/Ducky.app` is now the latest release (Info.plist
+      version), and its popover says "Ducky updated to …" once. Quit it, reopen /Applications/Ducky.app.
+- [ ] Same, with the popover open or during a call → it waits ("ready to install") and installs
+      within 30 s of both ending.
+- [ ] The installed (Apple Development) Ducky: Settings › General shows "can't update itself", the
+      banner offers Download, not Update.
+
 ## 0.2.1: crash reports and reopen
 
 - [ ] Quit the installed Ducky. `open build/DerivedData/Build/Products/Debug/Ducky.app --args --debug-crash-after 6`

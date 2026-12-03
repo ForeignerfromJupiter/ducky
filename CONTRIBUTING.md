@@ -57,7 +57,9 @@ Needs the maintainer's Apple Developer account in Xcode (Developer ID + notariza
 2. `scripts/release.sh`: archive, Developer ID signing, notarization, stapling; output in
    `build/release/Ducky-<version>.zip` with a `.sha256`.
 3. Tag the commit, then publish the zip as a GitHub release in the public repo
-   (`ForeignerfromJupiter/ducky`), marked latest so the in-app update check finds it.
+   (`ForeignerfromJupiter/ducky`), marked latest so the in-app update check finds it. Upload both
+   `Ducky-<version>.zip` and `Ducky-<version>.zip.sha256` with exactly those names: Ducky installs
+   updates itself only when it finds both and the app inside is Developer ID–signed by the same team.
 
 ## Docs
 

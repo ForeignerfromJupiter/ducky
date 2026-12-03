@@ -42,6 +42,8 @@ final class AppModel {
 
     /// Monitor volumes read over DDC, for display outputs macOS can't control (keyed by audio UID).
     private(set) var displayVolumes: [String: OutputVolume] = [:]
+    /// While the popover is open an automatic update waits (it would close it by relaunching).
+    @ObservationIgnored private var popoverIsOpen = false
     /// What auto-switch last did, shown briefly in the popover ("Switched output to …").
     private(set) var lastAutoSwitch: (message: String, date: Date)?
 
@@ -58,7 +60,14 @@ final class AppModel {
         notifier.onSwitch = { [weak self] in self?.acceptCallSwitch() }
         notifier.onDismiss = { [weak self] in self?.dismissCallSwitch() }
         monitor.start()
-        updates.start { [weak self] in self?.store.settings.checkForUpdates ?? false }
+        updates.start(
+            isEnabled: { [weak self] in self?.store.settings.checkForUpdates ?? false },
+            installAutomatically: { [weak self] in self?.store.settings.installUpdatesAutomatically ?? false },
+            isQuiet: { [weak self] in
+                guard let self else { return false }
+                return !call.isActive && callSuggestion == nil && !popoverIsOpen
+            }
+        )
         crashReporter.start()
     }
 
@@ -130,6 +139,7 @@ final class AppModel {
     }
 
     func popoverDidAppear() {
+        popoverIsOpen = true
         guard !isPreview else { return }
         if crashReporter.pending == nil { crashReporter.scanReports() }
         refreshDisplayVolume()
@@ -139,6 +149,8 @@ final class AppModel {
     }
 
     func popoverDidDisappear() {
+        popoverIsOpen = false
+        updates.dismissJustUpdated()
         browserTabs.isVisible = false
     }
 

@@ -123,6 +123,7 @@ public final class SettingsStore {
     }
 
     public func setCheckForUpdates(_ value: Bool) { update { $0.checkForUpdates = value } }
+    public func setInstallUpdatesAutomatically(_ value: Bool) { update { $0.installUpdatesAutomatically = value } }
     public func setCallSwitchMode(_ mode: CallSwitchMode) { update { $0.callSwitchMode = mode } }
 
     /// Locks to the given devices (the current ones), or unlocks.

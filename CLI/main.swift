@@ -25,6 +25,9 @@ let usage = """
       crash-report [file]   Summarise Ducky's latest crash report (or <file>) and print the
                             pre-filled GitHub issue link, exactly as Ducky would offer it.
       bench [runs]          Time each part of reading the audio state.
+      update [as-version]   Check GitHub as if Ducky <as-version> (default 0) were installed, then
+                            download, checksum and signature-check the release in a temp folder
+                            (nothing is installed).
       help                  Show this help.
 
     <device> is a UID, an exact name, or a unique part of a name (case-insensitive).
@@ -213,6 +216,36 @@ func crashReport(_ args: [String]) {
     print("\nissue link (\(CrashIssue.url(for: summary).absoluteString.count) chars):\n\(CrashIssue.url(for: summary).absoluteString)")
 }
 
+func updateCommand(_ args: [String]) async {
+    let current = args.first ?? "0"
+    let update: AvailableUpdate?
+    do {
+        update = try await UpdateChecker.check(current: current)
+    } catch {
+        fail("couldn't check: \(error.localizedDescription)")
+    }
+    guard let update else { print("no release newer than \(current)"); return }
+    print("available:   \(update.version)  \(update.pageURL.absoluteString)")
+    print("download:    \(update.downloadURL?.absoluteString ?? "none")")
+    print("checksum:    \(update.checksumURL?.absoluteString ?? "none")")
+    let identity = SigningIdentity.current()
+    print("this binary: team \(identity.teamID ?? "none"), Developer ID \(identity.isDeveloperID)")
+    guard let teamID = identity.teamID else { fail("unsigned/ad-hoc build: updates can't be verified") }
+    // A stand-in for the installed app, so the staging folder lands on the same volume.
+    let folder = FileManager.default.temporaryDirectory.appending(path: "ducky-update-\(UUID().uuidString)")
+    let installed = folder.appending(path: "Ducky.app")
+    try? FileManager.default.createDirectory(at: installed, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let started = Date()
+    do {
+        let prepared = try await UpdateInstaller.prepare(update, replacing: installed, bundleID: "com.ashik.audiorouter", teamID: teamID)
+        print("verified:    \(prepared.app.lastPathComponent) \(prepared.version) (checksum, Developer ID signature from team \(teamID), bundle ID, version) in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+        UpdateInstaller.discard(prepared)
+    } catch {
+        fail(error.localizedDescription)
+    }
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "list":
@@ -229,6 +262,8 @@ case "ddc":
     await ddcCommand(Array(arguments.dropFirst()))
 case "crash-report":
     crashReport(Array(arguments.dropFirst()))
+case "update":
+    await updateCommand(Array(arguments.dropFirst()))
 case "bench":
     bench(iterations: Int(arguments.dropFirst().first ?? "") ?? 50)
 case "apps":

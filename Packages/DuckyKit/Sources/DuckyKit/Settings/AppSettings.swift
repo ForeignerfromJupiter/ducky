@@ -116,6 +116,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var knownApps: [String: String]
     /// Check GitHub once a day for a newer Ducky release.
     public var checkForUpdates: Bool
+    /// When a check finds a newer release: download it, verify its signature, and install it
+    /// (relaunching Ducky) when no call is on and the popover is closed.
+    public var installUpdatesAutomatically: Bool
     /// What happens when a call plays through speakers (monitor, Bluetooth/aux speaker…).
     public var callSwitchMode: CallSwitchMode
     /// "Stay on these devices": keep the locked devices whenever they're connected; pauses
@@ -142,6 +145,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         neverLowerApps: Set<String> = [],
         knownApps: [String: String] = [:],
         checkForUpdates: Bool = true,
+        installUpdatesAutomatically: Bool = true,
         callSwitchMode: CallSwitchMode = .suggest,
         lockDevices: Bool = false,
         lockedOutputUID: String? = nil,
@@ -165,6 +169,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.neverLowerApps = neverLowerApps
         self.knownApps = knownApps
         self.checkForUpdates = checkForUpdates
+        self.installUpdatesAutomatically = installUpdatesAutomatically
         self.callSwitchMode = callSwitchMode
         self.lockDevices = lockDevices
         self.lockedOutputUID = lockedOutputUID
@@ -190,7 +195,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case version, devices, alertSoundsFollowOutput, autoSwitch, outputPriority, inputPriority, showBrowserTabs, appVolumes, appDeviceVolumes, mutedApps
         case lowerOthersDuringCalls, duckLevel, callEndGraceSeconds, callTriggerExclusions, neverLowerApps, knownApps
-        case checkForUpdates, callSwitchMode, lockDevices, lockedOutputUID, lockedInputUID
+        case checkForUpdates, installUpdatesAutomatically, callSwitchMode, lockDevices, lockedOutputUID, lockedInputUID
         case micFollowsOutput
     }
 
@@ -214,6 +219,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         neverLowerApps = try c.decodeIfPresent(Set<String>.self, forKey: .neverLowerApps) ?? []
         knownApps = try c.decodeIfPresent([String: String].self, forKey: .knownApps) ?? [:]
         checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? true
+        installUpdatesAutomatically = try c.decodeIfPresent(Bool.self, forKey: .installUpdatesAutomatically) ?? true
         callSwitchMode = (try? c.decodeIfPresent(CallSwitchMode.self, forKey: .callSwitchMode)).flatMap { $0 } ?? .suggest
         lockDevices = try c.decodeIfPresent(Bool.self, forKey: .lockDevices) ?? false
         lockedOutputUID = try c.decodeIfPresent(String.self, forKey: .lockedOutputUID)

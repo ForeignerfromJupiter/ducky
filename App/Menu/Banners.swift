@@ -127,21 +127,77 @@ struct CrashBanner: View {
 }
 
 struct UpdateBanner: View {
-    let version: String
-    let open: () -> Void
+    let update: AvailableUpdate
+    let updates: UpdateModel
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "arrow.down.circle.fill")
-                .foregroundStyle(Color.accentColor)
-            Text("Ducky \(version) is available")
-                .font(.system(size: 11, weight: .medium))
+            Image(systemName: failure == nil ? "arrow.down.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(failure == nil ? Color.accentColor : .orange)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 11, weight: .medium))
+                if let failure {
+                    Text(failure)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Spacer(minLength: 4)
-            Button("Download", action: open)
-                .controlSize(.small)
+            switch updates.phase {
+            case .downloading, .installing:
+                ProgressView().controlSize(.small)
+            case .failed:
+                Button("Download", action: updates.openDownloadPage)
+                    .controlSize(.small)
+            case .idle, .ready:
+                if update.canInstall && updates.canUpdateInPlace {
+                    Button("Update", action: updates.updateNow)
+                        .controlSize(.small)
+                        .help("Download, check and install Ducky \(update.version), then reopen Ducky")
+                } else {
+                    Button("Download", action: updates.openDownloadPage)
+                        .controlSize(.small)
+                }
+            }
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor.opacity(0.10)))
+    }
+
+    private var title: String {
+        switch updates.phase {
+        case .downloading: "Downloading Ducky \(update.version)…"
+        case .installing: "Installing Ducky \(update.version)…"
+        case .ready: "Ducky \(update.version) is ready to install"
+        case .idle, .failed: "Ducky \(update.version) is available"
+        }
+    }
+
+    private var failure: String? {
+        if case .failed(let message) = updates.phase { return message }
+        return nil
+    }
+}
+
+/// Shown once, on the first popover after Ducky updated itself.
+struct UpdatedBanner: View {
+    let version: String
+    let updates: UpdateModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+            Text("Ducky updated to \(version)")
+                .font(.system(size: 11, weight: .medium))
+            Spacer(minLength: 4)
+            Button("What's New") { updates.openReleaseNotes(for: version) }
+                .controlSize(.small)
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.green.opacity(0.10)))
     }
 }
 

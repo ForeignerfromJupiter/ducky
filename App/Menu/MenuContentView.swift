@@ -23,8 +23,10 @@ struct MenuContentView: View {
             if let crash = model.crashReporter.pending {
                 CrashBanner(pending: crash, reporter: model.crashReporter).padding(.bottom, 6)
             }
-            if let update = model.updates.availableUpdate {
-                UpdateBanner(version: update.version, open: model.updates.openDownloadPage).padding(.bottom, 6)
+            if let version = model.updates.justUpdatedTo {
+                UpdatedBanner(version: version, updates: model.updates).padding(.bottom, 6)
+            } else if let update = model.updates.availableUpdate {
+                UpdateBanner(update: update, updates: model.updates).padding(.bottom, 6)
             }
             if model.needsCapturePermission {
                 PermissionBanner(model: model).padding(.bottom, 6)

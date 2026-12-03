@@ -29,6 +29,7 @@ Use it to move sound between your Mac's speakers, AirPods and other Bluetooth he
 - **See which app is playing where.** Each device lists the apps using it, and for Brave, Chrome, Edge and Arc, the browser tab that's playing or using the mic.
 - **Control your monitor's volume.** For displays macOS can't control over DisplayPort or HDMI, Ducky sets the monitor's own volume over the display cable (DDC/CI).
 - **Stay on these devices.** Lock your output and microphone; Ducky puts them back whenever macOS switches elsewhere.
+- **Updates itself.** New versions install automatically when you're not on a call, after Ducky checks they're signed by its developer. You can turn this off in Settings › General.
 
 ## Install
 

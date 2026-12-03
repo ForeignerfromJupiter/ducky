@@ -66,12 +66,32 @@ struct GeneralSettingsView: View {
                     get: { model.store.settings.checkForUpdates },
                     set: { model.store.setCheckForUpdates($0) }
                 ))
+                Toggle(isOn: Binding(
+                    get: { model.store.settings.installUpdatesAutomatically },
+                    set: { model.store.setInstallUpdatesAutomatically($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Install updates automatically")
+                        if !model.updates.canUpdateInPlace {
+                            Text("This copy of Ducky can't update itself (it was built on this Mac, or its folder isn't writable), so updates open the download page.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .disabled(!model.store.settings.checkForUpdates || !model.updates.canUpdateInPlace)
                 LabeledContent("Status") {
                     HStack {
                         Text(model.updates.status ?? "Ducky \(model.updates.currentVersion)")
                             .foregroundStyle(.secondary)
-                        if model.updates.availableUpdate != nil {
-                            Button("Download") { model.updates.openDownloadPage() }
+                        if let update = model.updates.availableUpdate {
+                            if update.canInstall && model.updates.canUpdateInPlace {
+                                Button("Update Now") { model.updates.updateNow() }
+                                    .disabled(model.updates.phase == .downloading || model.updates.phase == .installing)
+                            } else {
+                                Button("Download") { model.updates.openDownloadPage() }
+                            }
                         } else {
                             Button("Check Now") { Task { await model.updates.check() } }
                         }
@@ -80,7 +100,7 @@ struct GeneralSettingsView: View {
             } header: {
                 Text("Updates")
             } footer: {
-                Text("Once a day Ducky asks GitHub whether a newer version exists. Nothing about you or your Mac is sent.")
+                Text("Once a day Ducky asks GitHub whether a newer version exists. Nothing about you or your Mac is sent. Updates are installed only if they're signed by Ducky's developer, and only when no call is on and the Ducky menu is closed; Ducky reopens by itself a moment later.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

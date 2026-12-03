@@ -12,7 +12,7 @@ subsystem. Don't rename those without a migration plan.
 **Status (Nov 14, 2026):** shipped 0.2.2 publicly (0.2.1 crash reports; 0.2.2 DDC re-lookup, 17 ms taps). Done: switching,
 auto-switch, lock, apps per device, browser tab names, monitor volume over DDC, per-app volume
 (process taps), lowering other apps during calls, suggesting to move calls off speakers, update
-checks, crash reports. Next: Brave extension for per-tab volume; BenQ brightness/contrast (DDC).
+checks with self-install, crash reports, mic follows the sound. Next: Brave extension for per-tab volume; BenQ brightness/contrast (DDC).
 Human-facing docs: `ARCHITECTURE.md`, `CONTRIBUTING.md`. Keep them in step with this file.
 Ideas for later phases go in `docs/NOTES.md`, not in code.
 
@@ -31,7 +31,7 @@ xcodebuild -project Ducky.xcodeproj -scheme Ducky -destination 'platform=macOS' 
 scripts/install.sh                                  # Release build → /Applications/Ducky.app, relaunch
 scripts/release.sh                                  # archive → Developer ID → notarized + stapled → build/release/Ducky-<version>.zip
 scripts/readme-screenshots.sh                       # Debug app renders the popover with sample data → framed PNGs in docs/images/screenshots
-build/DerivedData/Build/Products/Debug/ducky list|defaults|watch|apps|volume|ddc|crash-report|bench|set-output|set-input|set-alert
+build/DerivedData/Build/Products/Debug/ducky list|defaults|watch|apps|volume|ddc|crash-report|update|bench|set-output|set-input|set-alert
 ```
 
 - `Ducky.xcodeproj` is generated and git-ignored; `project.yml` is the source of truth.
@@ -84,7 +84,7 @@ App/                        SwiftUI app target — UI only, no Core Audio
   AudioRouterApp.swift      MenuBarExtra + Settings scenes
   AppModel.swift            @MainActor @Observable glue: monitor + store + switcher; monitor updates, lock
   AppModel+Calls.swift      call switching, per-app volume and ducking (applyVolumes)
-  UpdateModel.swift         daily update check state
+  UpdateModel.swift         daily update check, download/verify/install, relaunch
   Menu/                     popover: MenuContentView (layout), DeviceCards, AppRows, Banners, Controls
   DeviceSymbol.swift        DeviceIcon → SF Symbol; MenuBarIcon (template asset, speaker.slash when muted)
   Assets.xcassets           MenuBarIcon: SVG template (20×16 pt, 1.35 pt stroke) matching the app icon
@@ -156,8 +156,18 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
   Only one Ducky runs: a second copy activates the first and exits before creating its model.
   Debug-only `--debug-crash-after <s>` crashes on purpose; `ducky crash-report [file]` shows what
   would be sent.
-- **Update checks (Updates/UpdateChecker.swift):** daily GET of the public repo's latest release,
-  version compare via `AppVersion`; popover banner + Settings › General.
+- **Updates (Updates/, App/UpdateModel.swift):** daily GET of the public repo's latest release,
+  version compare via `AppVersion`; popover banner + Settings › General. Self-update needs the
+  release assets `Ducky-<v>.zip` + `.zip.sha256` on github.com: `UpdateInstaller` downloads into
+  a staging folder on the app's volume, checks the SHA-256, unzips with `ditto`, and requires a
+  Developer ID signature from the *running copy's own team* + same bundle ID + expected version,
+  then swaps the bundle (`replaceItemAt`) and a `/bin/sh` helper reopens it after a clean quit
+  (`updatedFromVersion` default → "Ducky updated to X" banner). Automatic installs
+  (`installUpdatesAutomatically`, default on) wait until no call, no call suggestion and popover
+  closed. Only Developer ID copies update in place: ad-hoc builds can't verify, and replacing the
+  maintainer's Apple Development install would cost its TCC permissions, so those open the page.
+  Test from Debug: `--debug-update-from <old version>` (copy the app somewhere writable, quit the
+  installed Ducky first); `ducky update <old version>` downloads + verifies without installing.
 - **Calls and ducking:** `CallDetector` (pure): any non-background app using the mic = call,
   minus `callTriggerExclusions`, held for `callEndGraceSeconds`. `AppVolumePlan.specs` lowers
   every other playing app to own volume × `duckLevel` unless in `neverLowerApps`. A call app on
