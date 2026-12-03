@@ -113,9 +113,12 @@ connecting the Sony XM updates the list within 1 s; switching works in one click
 - [ ] Drag to reorder works in both lists and survives a relaunch.
 - [ ] Connect the XM → output and input both move to the XM within ~1 s; the popover shows
       "Switched output to Sony WH-1000XM5" for a minute.
-- [ ] Drag MacBook Pro Microphone above the XM in Input, disconnect and reconnect the XM →
-      output goes to the XM, input stays on (or returns to) the MacBook mic even though macOS
-      tries to switch it.
+- [ ] Mic follows the sound (on): with the XM connected, pick the BenQ or MacBook speakers as
+      output → input moves to the MacBook mic within ~1 s; pick the XM output → input moves to the XM mic.
+- [ ] Pick the XM mic by hand while sound is on the BenQ → it stays until the output changes.
+- [ ] Turn off Mic follows the sound, drag MacBook Pro Microphone above the XM in Input,
+      disconnect and reconnect the XM → output goes to the XM, input stays on (or returns to)
+      the MacBook mic even though macOS tries to switch it.
 - [ ] Disconnect the XM while it's the output → output goes to the BenQ (next in the list), not the MacBook speakers.
 - [ ] Pick a device by hand in the popover or Control Center → it stays; nothing switches back
       until the next connect/disconnect.

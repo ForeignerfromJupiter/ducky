@@ -51,7 +51,9 @@ Packages/DuckyKit  ─  pure logic (unit tested)   +   hardware edges (verified 
   back × gain. Apps at 100% get no tap. Taps are only created once the System Audio Recording
   permission is confirmed, because a tap without it delivers silence.
 - **Auto-switch only acts right after a connect or disconnect** (a 3-second window). Outside it,
-  whatever the user picked stays, so the app never fights the user.
+  whatever the user picked stays, so the app never fights the user. One exception, on by
+  default: when the output changes, the mic follows it (the headset's own mic on a headset,
+  otherwise the top non-headset mic in the Input list).
 - **Settings are one JSON file** (`~/Library/Application Support/AudioRouter/settings.json`)
   shared by app and CLI, written atomically, decoded tolerantly so older and newer versions can
   read each other's files.

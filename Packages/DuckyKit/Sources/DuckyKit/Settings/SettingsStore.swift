@@ -150,6 +150,10 @@ public final class SettingsStore {
         update { $0.autoSwitch = value }
     }
 
+    public func setMicFollowsOutput(_ value: Bool) {
+        update { $0.micFollowsOutput = value }
+    }
+
     /// Applies a drag in the Settings list (which hides hidden devices) to the stored list.
     public func movePriority(_ direction: DeviceDirection, visible: [String], fromOffsets: IndexSet, toOffset: Int) {
         update { settings in

@@ -210,6 +210,10 @@ final class AppModel {
         store.setAutoSwitch(on)
     }
 
+    func setMicFollowsOutput(_ on: Bool) {
+        store.setMicFollowsOutput(on)
+    }
+
     func setVolume(_ level: Float) {
         guard let uid = monitor.snapshot.defaultOutputUID else { return }
         if outputVolumeIsDisplay, var display = displayVolumes[uid] {

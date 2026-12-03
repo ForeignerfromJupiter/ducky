@@ -21,6 +21,21 @@ struct AutoSwitchSettingsView: View {
             }
             .toggleStyle(.switch)
 
+            Toggle(isOn: Binding(
+                get: { model.store.settings.micFollowsOutput },
+                set: { model.setMicFollowsOutput($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Mic follows the sound")
+                    Text("Whenever the output changes: sound on a headset uses that headset's mic; sound anywhere else uses the highest mic in the Input list that isn't a headset's.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .disabled(!model.store.settings.autoSwitch)
+
             HStack(alignment: .top, spacing: 12) {
                 PriorityList(title: "Output", direction: .output, model: model)
                 PriorityList(title: "Input", direction: .input, model: model)

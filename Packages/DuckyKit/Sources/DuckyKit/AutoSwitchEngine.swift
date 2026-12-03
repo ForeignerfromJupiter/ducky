@@ -8,6 +8,11 @@ import Foundation
 /// During the window, whenever the default isn't the preferred device it asks for a switch —
 /// which also undoes macOS's own switch (e.g. to a Bluetooth mic) made just after a connect.
 /// Outside the window, manual choices (menu, Control Center) are left alone.
+///
+/// With `micFollowsOutput` the input is chosen by `DevicePriority.micForOutput` instead of the
+/// input list alone, and it is also re-chosen whenever the output changes (by Ducky, the menu or
+/// Control Center): headset mic while the headset plays, the Mac's mic otherwise. A mic picked by
+/// hand stays until the output changes.
 public struct AutoSwitchEngine: Sendable {
     public static let defaultSettleWindow: TimeInterval = 3
 
@@ -37,7 +42,20 @@ public struct AutoSwitchEngine: Sendable {
             if connected || defaultGone {
                 settleUntil[direction] = now.addingTimeInterval(settleWindow)
             }
-            guard settings.autoSwitch, let until = settleUntil[direction], now <= until else { continue }
+            guard settings.autoSwitch else { continue }
+            if direction == .input, settings.micFollowsOutput {
+                // Output is decided first (allCases order), so this sees where the sound is going.
+                let output = switches[.output] ?? new.defaultOutputUID
+                let outputChanged = output != old.defaultOutputUID
+                let settling = settleUntil[direction].map { now <= $0 } ?? false
+                guard outputChanged || settling,
+                      let mic = DevicePriority.micForOutput(output, snapshot: new, settings: settings) else { continue }
+                if new.defaultUID(for: role) != mic.uid {
+                    switches[direction] = mic.uid
+                }
+                continue
+            }
+            guard let until = settleUntil[direction], now <= until else { continue }
             guard let preferred = DevicePriority.preferredDevice(for: direction, snapshot: new, settings: settings) else { continue }
             if new.defaultUID(for: role) != preferred.uid {
                 switches[direction] = preferred.uid

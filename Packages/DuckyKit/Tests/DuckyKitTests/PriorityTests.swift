@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import DuckyKit
 
-private func settings(recording devices: [AudioDevice], autoSwitch: Bool = true) -> AppSettings {
-    var settings = AppSettings(autoSwitch: autoSwitch)
+private func settings(recording devices: [AudioDevice], autoSwitch: Bool = true, micFollowsOutput: Bool = true) -> AppSettings {
+    var settings = AppSettings(autoSwitch: autoSwitch, micFollowsOutput: micFollowsOutput)
     for device in devices { settings.devices[device.uid] = DeviceRecord(device: device) }
     DevicePriority.normalize(&settings)
     return settings
@@ -105,7 +105,7 @@ struct AutoSwitchEngineTests {
 
     @Test func userOrderingTheMacBookMicFirstKeepsIt() {
         var engine = AutoSwitchEngine()
-        var s = settings(recording: Fixtures.all)
+        var s = settings(recording: Fixtures.all, micFollowsOutput: false)
         s.inputPriority = [Fixtures.mic.uid, Fixtures.sonyMic.uid]
         let old = Fixtures.snapshot(devices: desk)
         // macOS moved the input to the headset mic as the headset connected (observed on macOS 27).
@@ -116,7 +116,7 @@ struct AutoSwitchEngineTests {
 
     @Test func macOSLateSwitchInsideWindowIsUndone() {
         var engine = AutoSwitchEngine()
-        var s = settings(recording: Fixtures.all)
+        var s = settings(recording: Fixtures.all, micFollowsOutput: false)
         s.inputPriority = [Fixtures.mic.uid, Fixtures.sonyMic.uid]
         let before = Fixtures.snapshot(devices: desk)
         let connected = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.sony)
@@ -128,7 +128,7 @@ struct AutoSwitchEngineTests {
 
     @Test func manualChangeAfterWindowIsRespected() {
         var engine = AutoSwitchEngine()
-        let s = settings(recording: Fixtures.all)
+        let s = settings(recording: Fixtures.all, micFollowsOutput: false)
         let before = Fixtures.snapshot(devices: desk)
         let connected = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.sony, input: Fixtures.sonyMic)
         _ = engine.evaluate(old: before, new: connected, settings: s, now: t0)
@@ -139,7 +139,7 @@ struct AutoSwitchEngineTests {
 
     @Test func manualMenuSelectionClosesTheWindow() {
         var engine = AutoSwitchEngine()
-        let s = settings(recording: Fixtures.all)
+        let s = settings(recording: Fixtures.all, micFollowsOutput: false)
         let before = Fixtures.snapshot(devices: desk)
         let connected = Fixtures.snapshot(devices: desk + [Fixtures.sony, Fixtures.sonyMic], output: Fixtures.sony, input: Fixtures.sonyMic)
         _ = engine.evaluate(old: before, new: connected, settings: s, now: t0)
@@ -188,5 +188,97 @@ struct AutoSwitchEngineTests {
         var new = old
         new.defaultOutputVolume = OutputVolume(level: 0.6)
         #expect(engine.evaluate(old: old, new: new, settings: s, now: t0).isEmpty)
+    }
+}
+
+@Suite("Mic follows the sound")
+struct MicFollowsOutputTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    let devices = [Fixtures.benq, Fixtures.speakers, Fixtures.mic, Fixtures.sony, Fixtures.sonyMic]
+
+    @Test func soundMovingToTheMonitorTakesTheMacMic() {
+        // The reported case: headset still connected, sound moved to the BenQ (no mic) long after connecting.
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let old = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.sonyMic)
+        let new = Fixtures.snapshot(devices: devices, output: Fixtures.benq, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0 + 60) == [.input: Fixtures.mic.uid])
+    }
+
+    @Test func soundMovingToMacSpeakersTakesTheMacMic() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let old = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.sonyMic)
+        let new = Fixtures.snapshot(devices: devices, output: Fixtures.speakers, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0 + 60) == [.input: Fixtures.mic.uid])
+    }
+
+    @Test func soundMovingToTheHeadsetTakesItsMic() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let old = Fixtures.snapshot(devices: devices, output: Fixtures.benq, input: Fixtures.mic)
+        let new = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.mic)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0 + 60) == [.input: Fixtures.sonyMic.uid])
+    }
+
+    @Test func headsetMicWinsOverAHigherMacMic() {
+        // Even with the Mac mic first in the list, sound on the headset means the headset's mic.
+        var engine = AutoSwitchEngine()
+        var s = settings(recording: Fixtures.all)
+        s.inputPriority = [Fixtures.mic.uid, Fixtures.sonyMic.uid]
+        let old = Fixtures.snapshot(devices: [Fixtures.benq, Fixtures.speakers, Fixtures.mic])
+        let new = Fixtures.snapshot(devices: devices)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0) == [.output: Fixtures.sony.uid, .input: Fixtures.sonyMic.uid])
+    }
+
+    @Test func oneDeviceHeadsetUsesItself() {
+        let s = settings(recording: Fixtures.all + [Fixtures.combinedHeadset])
+        let snapshot = Fixtures.snapshot(devices: [Fixtures.speakers, Fixtures.mic, Fixtures.combinedHeadset])
+        #expect(DevicePriority.micForOutput(Fixtures.combinedHeadset.uid, snapshot: snapshot, settings: s)?.uid == Fixtures.combinedHeadset.uid)
+        // …and isn't picked for sound elsewhere.
+        #expect(DevicePriority.micForOutput(Fixtures.speakers.uid, snapshot: snapshot, settings: s)?.uid == Fixtures.mic.uid)
+    }
+
+    @Test func aMicListedAboveTheMacMicIsUsedForSpeakers() {
+        // A USB mic bought later slots in through the Input list.
+        let usbMic = AudioDevice(uid: "USB-MIC", objectID: 120, name: "Desk Mic", transport: .usb, inputChannels: 1)
+        var s = settings(recording: Fixtures.all + [usbMic])
+        s.inputPriority = [Fixtures.sonyMic.uid, usbMic.uid, Fixtures.mic.uid]
+        let snapshot = Fixtures.snapshot(devices: devices + [usbMic])
+        #expect(DevicePriority.micForOutput(Fixtures.benq.uid, snapshot: snapshot, settings: s)?.uid == usbMic.uid)
+        #expect(DevicePriority.micForOutput(Fixtures.sony.uid, snapshot: snapshot, settings: s)?.uid == Fixtures.sonyMic.uid)
+    }
+
+    @Test func manualMicPickStaysWhileTheSoundStaysPut() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all)
+        let old = Fixtures.snapshot(devices: devices, output: Fixtures.benq, input: Fixtures.mic)
+        let new = Fixtures.snapshot(devices: devices, output: Fixtures.benq, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0 + 60).isEmpty)
+    }
+
+    @Test func offMeansTheOldRules() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all, micFollowsOutput: false)
+        let old = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.sonyMic)
+        let new = Fixtures.snapshot(devices: devices, output: Fixtures.benq, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0 + 60).isEmpty)
+    }
+
+    @Test func autoSwitchOffMeansNothing() {
+        var engine = AutoSwitchEngine()
+        let s = settings(recording: Fixtures.all, autoSwitch: false)
+        let old = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.sonyMic)
+        let new = Fixtures.snapshot(devices: devices, output: Fixtures.benq, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: old, new: new, settings: s, now: t0 + 60).isEmpty)
+    }
+
+    @Test func settingIsOnByDefaultAndOldFilesLoad() throws {
+        #expect(AppSettings().micFollowsOutput)
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"autoSwitch":true}"#.utf8))
+        #expect(old.micFollowsOutput)
+        var off = AppSettings()
+        off.micFollowsOutput = false
+        #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(off)).micFollowsOutput == false)
     }
 }

@@ -22,7 +22,7 @@ Use it to move sound between your Mac's speakers, AirPods and other Bluetooth he
 ## Features
 
 - **Switch audio output and input from the menu bar.** One click to move sound to your speakers, headphones, AirPods or monitor. The list updates as Bluetooth, USB and aux devices connect and disconnect.
-- **Switch audio devices automatically.** Put your outputs and inputs in order once; when a device connects, or the one in use disconnects, Ducky picks the best one available, and undoes macOS jumping to a Bluetooth headset's microphone.
+- **Switch audio devices automatically.** Put your outputs and inputs in order once; when a device connects, or the one in use disconnects, Ducky picks the best one available, and undoes macOS jumping to a Bluetooth headset's microphone. The mic follows the sound: a headset's mic while it plays on the headset, your Mac's (or the mic you put first) everywhere else.
 - **Per-app volume control.** When two or more apps share a device, each gets its own volume slider, like a volume mixer for Mac. Works with any app, including ones you install later.
 - **Lower music during calls automatically (audio ducking).** As soon as any app uses the microphone (Zoom, Google Meet, Microsoft Teams, Slack, WhatsApp, FaceTime, Granola…), other apps fade to a level you choose, and come back when the call ends.
 - **Move calls off your speakers.** If a call starts on a monitor or speaker, Ducky offers to move it to your Mac's own speakers, and switches back afterwards. Headphones are left alone.
@@ -46,7 +46,7 @@ macOS only has one volume for everything. With Ducky, when two or more apps play
 Click Ducky in the menu bar and pick a device. You can also set a preferred order so Ducky switches by itself when headphones or a speaker connect.
 
 **How do I stop my Mac switching to the AirPods (or Bluetooth headset) microphone?**
-Put your Mac's microphone first in Settings › Auto-switch, or lock your devices with the padlock. A Bluetooth headset's microphone forces the headset into a low-quality call mode, so keeping the Mac's mic also keeps your music sounding right.
+By default Ducky uses a headset's mic only while sound plays on that headset; move the sound to your speakers or monitor and the mic moves back to your Mac's. To keep the Mac's mic even with headphones, turn off "Mic follows the sound" in Settings › Auto-switch and put your Mac's microphone first, or lock your devices with the padlock. A Bluetooth headset's microphone forces the headset into a low-quality call mode, so keeping the Mac's mic also keeps your music sounding right.
 
 **Can music get quieter automatically when I'm on a Zoom, Meet or Teams call?**
 Yes. Ducky detects any app using the microphone, so it works with every calling app, including browser calls, and lowers the others to a level you choose.

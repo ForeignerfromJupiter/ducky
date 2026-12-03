@@ -196,6 +196,11 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
   preferred device (this undoes macOS's own switch to a Bluetooth mic). Never acts on launch,
   on volume-only changes, or outside the window, so manual picks stick. Picking in the menu
   closes the window (`userDidSelect`). Keep it pure; AppModel applies its decisions.
+  **Mic follows the sound** (`micFollowsOutput`, on by default): the input is decided after the
+  output, on every output change (and in the input settle window) by `DevicePriority.micForOutput`:
+  sound on a headset → that headset's mic (same device, or the `:input` half of a `:output` UID);
+  anywhere else → the top non-Bluetooth mic in the Input list. A manual mic pick stays until the
+  output changes. Off → the input follows only its own priority list, as before.
 - **Priority lists** (`AppSettings.outputPriority/inputPriority`) hold every known device UID
   including hidden and disconnected ones; `DevicePriority.normalize` inserts new devices by
   `defaultRank` without reordering existing ones. Settings shows the list without hidden

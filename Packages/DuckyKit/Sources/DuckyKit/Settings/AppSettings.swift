@@ -86,6 +86,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// When a device connects, or the current one disconnects, switch to the first available
     /// device in the priority list.
     public var autoSwitch: Bool
+    /// With auto-switch on, the mic follows the output: a headset's own mic while sound plays on
+    /// that headset, otherwise the highest mic in the input list that isn't a Bluetooth headset's.
+    public var micFollowsOutput: Bool
     /// Output device UIDs, most preferred first. Includes disconnected and hidden devices.
     public var outputPriority: [String]
     /// Input device UIDs, most preferred first. Includes disconnected and hidden devices.
@@ -125,6 +128,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         devices: [String: DeviceRecord] = [:],
         alertSoundsFollowOutput: Bool = true,
         autoSwitch: Bool = true,
+        micFollowsOutput: Bool = true,
         outputPriority: [String] = [],
         inputPriority: [String] = [],
         showBrowserTabs: Bool = true,
@@ -147,6 +151,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.devices = devices
         self.alertSoundsFollowOutput = alertSoundsFollowOutput
         self.autoSwitch = autoSwitch
+        self.micFollowsOutput = micFollowsOutput
         self.outputPriority = outputPriority
         self.inputPriority = inputPriority
         self.showBrowserTabs = showBrowserTabs
@@ -186,6 +191,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case version, devices, alertSoundsFollowOutput, autoSwitch, outputPriority, inputPriority, showBrowserTabs, appVolumes, appDeviceVolumes, mutedApps
         case lowerOthersDuringCalls, duckLevel, callEndGraceSeconds, callTriggerExclusions, neverLowerApps, knownApps
         case checkForUpdates, callSwitchMode, lockDevices, lockedOutputUID, lockedInputUID
+        case micFollowsOutput
     }
 
     public init(from decoder: any Decoder) throws {
@@ -194,6 +200,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         devices = try c.decodeIfPresent([String: DeviceRecord].self, forKey: .devices) ?? [:]
         alertSoundsFollowOutput = try c.decodeIfPresent(Bool.self, forKey: .alertSoundsFollowOutput) ?? true
         autoSwitch = try c.decodeIfPresent(Bool.self, forKey: .autoSwitch) ?? true
+        micFollowsOutput = try c.decodeIfPresent(Bool.self, forKey: .micFollowsOutput) ?? true
         outputPriority = try c.decodeIfPresent([String].self, forKey: .outputPriority) ?? []
         inputPriority = try c.decodeIfPresent([String].self, forKey: .inputPriority) ?? []
         showBrowserTabs = try c.decodeIfPresent(Bool.self, forKey: .showBrowserTabs) ?? true

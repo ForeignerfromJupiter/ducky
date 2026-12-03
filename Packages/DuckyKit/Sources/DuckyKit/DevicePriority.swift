@@ -75,6 +75,28 @@ public enum DevicePriority {
             }
     }
 
+    /// The mic to use while `outputUID` is the output (`AppSettings.micFollowsOutput`):
+    /// 1. the output device's own mic (a headset that is one device with both directions);
+    /// 2. its other half (Bluetooth headsets on macOS 27 are `<MAC>:output` + `<MAC>:input`);
+    /// 3. otherwise the preferred mic that isn't a Bluetooth headset's, since a headset's mic is
+    ///    no use while the sound plays elsewhere (and switches the headset to call audio);
+    /// 4. failing that, the preferred mic.
+    public static func micForOutput(_ outputUID: String?, snapshot: AudioSnapshot, settings: AppSettings) -> AudioDevice? {
+        let usable = snapshot.devices.filter { $0.canBeDefault(for: .input) && !DeviceCatalog.isHidden($0, settings: settings) }
+        if let outputUID {
+            if let same = usable.first(where: { $0.uid == outputUID }) { return same }
+            let suffix = ":output"
+            if outputUID.hasSuffix(suffix) {
+                let inputUID = outputUID.dropLast(suffix.count) + ":input"
+                if let half = usable.first(where: { $0.uid == inputUID }) { return half }
+            }
+        }
+        var notHeadsets = snapshot
+        notHeadsets.devices = snapshot.devices.filter { $0.transport != .bluetooth && $0.transport != .bluetoothLE }
+        return preferredDevice(for: .input, snapshot: notHeadsets, settings: settings)
+            ?? preferredDevice(for: .input, snapshot: snapshot, settings: settings)
+    }
+
     /// The priority list as Settings shows it: list order, hidden devices left out.
     public static func entries(for direction: DeviceDirection, snapshot: AudioSnapshot, settings: AppSettings) -> [DeviceEntry] {
         settings.priority(for: direction).compactMap { uid in
