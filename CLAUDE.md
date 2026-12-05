@@ -195,8 +195,9 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
   over DisplayPort: `AudioDeviceStart` → `kAudioHardwareNotRunningError` 'stop', coreaudiod
   "Initialize failed"; `IsRunningSomewhere` still says 1, so it's useless as a signal, and
   `killall coreaudiod` didn't fix it). `OutputProbe` starts a silent IO proc and stops it; it runs
-  only for outputs apps play on, every 30 s per device (10 s while silent, until it recovers), off
-  main. Silent default output → popover banner (with "Use <next by priority>") + one notification.
+  only for outputs apps play on, every 30 s per device (10 s while silent), off main. Never while
+  nothing plays there: each probe of a stuck device makes coreaudiod hold a PreventUserIdleSystemSleep
+  assertion for ~10 s (and lists Ducky as "playing" on it), so constant rechecks would keep the Mac awake. Silent default output → popover banner (with "Use <next by priority>") + one notification.
   `ducky check-outputs` probes every output.
 - **Monitor volume:** when the active output has no macOS volume and is a display, the slider
   uses DDC (`AppModel.outputVolumeIsDisplay`); re-read on popover open (monitor buttons don't notify).

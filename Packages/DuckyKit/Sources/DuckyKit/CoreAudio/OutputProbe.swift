@@ -28,11 +28,13 @@ public enum OutputProbe {
             }
         }
         guard created == noErr, let proc else { return nil }
-        defer { _ = AudioDeviceDestroyIOProcID(deviceID, proc) }
         let status = AudioDeviceStart(deviceID, proc)
+        // Stop even after a failed start: otherwise the HAL can keep counting Ducky as playing
+        // on the device (seen as "Ducky playing on BenQ" with nothing running).
+        _ = AudioDeviceStop(deviceID, proc)
+        _ = AudioDeviceDestroyIOProcID(deviceID, proc)
         switch status {
         case noErr:
-            _ = AudioDeviceStop(deviceID, proc)
             return true
         case kAudioHardwareNotRunningError:
             return false

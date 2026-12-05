@@ -320,8 +320,11 @@ struct OutputHealthTests {
         _ = health.devicesToProbe(snapshot: s, now: t0)
         health.record(uid: Fixtures.benq.uid, canPlay: false)
         #expect(health.silent == [Fixtures.benq.uid])
-        // Re-checked every 10 s even with nothing playing, so the warning clears once it works.
-        #expect(health.devicesToProbe(snapshot: snapshot([]), now: t0 + 10) == [Fixtures.benq.uid])
+        // Never probed while nothing plays there (each probe of a stuck device keeps the Mac awake).
+        #expect(health.devicesToProbe(snapshot: snapshot([]), now: t0 + 10).isEmpty)
+        // Re-checked every 10 s while something plays, so the warning clears once it works.
+        #expect(health.devicesToProbe(snapshot: s, now: t0 + 5).isEmpty)
+        #expect(health.devicesToProbe(snapshot: s, now: t0 + 20) == [Fixtures.benq.uid])
         health.record(uid: Fixtures.benq.uid, canPlay: nil)
         #expect(health.silent == [Fixtures.benq.uid])
         health.record(uid: Fixtures.benq.uid, canPlay: true)

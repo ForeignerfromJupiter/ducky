@@ -3,10 +3,11 @@ import Foundation
 /// Pure bookkeeping for "this output can't play": which devices to probe with `OutputProbe`,
 /// how often, and which are currently silent.
 ///
-/// Only devices that apps are playing on are probed (a probe briefly starts the device), each at
-/// most every `recheckWorking` seconds. A silent device is re-probed every `recheckSilent` seconds,
-/// playing or not, so the warning clears as soon as it works again. Disconnected devices are
-/// forgotten.
+/// Only devices that apps are playing on are probed, each at most every `recheckWorking` seconds,
+/// or `recheckSilent` while it's silent, so the warning clears soon after it works again. Never
+/// when nothing plays there: probing a stuck device makes coreaudiod hold a sleep-preventing power
+/// assertion for ~10 s, which would otherwise keep the Mac awake indefinitely. Disconnected devices
+/// are forgotten (replugging resets the check).
 public struct OutputHealth: Sendable {
     public static let recheckWorking: TimeInterval = 30
     public static let recheckSilent: TimeInterval = 10
@@ -34,7 +35,7 @@ public struct OutputHealth: Sendable {
         let connected = Set(snapshot.devices.map(\.uid))
         silent.formIntersection(connected)
         lastProbe = lastProbe.filter { connected.contains($0.key) }
-        let candidates = Self.playingOutputs(snapshot).union(silent)
+        let candidates = Self.playingOutputs(snapshot)
         let due = candidates.filter { uid in
             guard let last = lastProbe[uid] else { return true }
             let interval = silent.contains(uid) ? Self.recheckSilent : Self.recheckWorking
