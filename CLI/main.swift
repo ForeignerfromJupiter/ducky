@@ -25,6 +25,8 @@ let usage = """
       crash-report [file]   Summarise Ducky's latest crash report (or <file>) and print the
                             pre-filled GitHub issue link, exactly as Ducky would offer it.
       bench [runs]          Time each part of reading the audio state.
+      check-outputs         Try to start every output device and say which ones macOS refuses
+                            to run (the "can't play" warning in the popover).
       update [as-version]   Check GitHub as if Ducky <as-version> (default 0) were installed, then
                             download, checksum and signature-check the release in a temp folder
                             (nothing is installed).
@@ -216,6 +218,20 @@ func crashReport(_ args: [String]) {
     print("\nissue link (\(CrashIssue.url(for: summary).absoluteString.count) chars):\n\(CrashIssue.url(for: summary).absoluteString)")
 }
 
+func checkOutputs() async {
+    let snapshot = AudioSystem.snapshot()
+    let playing = OutputHealth.playingOutputs(snapshot)
+    for device in snapshot.devices where device.outputChannels > 0 && !device.uid.hasPrefix(AppVolumePlan.aggregateUIDPrefix) {
+        let result = await OutputProbe.canPlay(uid: device.uid)
+        let verdict = switch result {
+        case true?: "plays"
+        case false?: "CAN'T PLAY (macOS won't start its audio)"
+        case nil: "unknown"
+        }
+        print("\(pad(device.name, 34)) \(pad(verdict, 42)) \(playing.contains(device.uid) ? "apps playing" : "")")
+    }
+}
+
 func updateCommand(_ args: [String]) async {
     let current = args.first ?? "0"
     let update: AvailableUpdate?
@@ -262,6 +278,8 @@ case "ddc":
     await ddcCommand(Array(arguments.dropFirst()))
 case "crash-report":
     crashReport(Array(arguments.dropFirst()))
+case "check-outputs":
+    await checkOutputs()
 case "update":
     await updateCommand(Array(arguments.dropFirst()))
 case "bench":

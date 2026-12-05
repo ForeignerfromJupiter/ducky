@@ -95,7 +95,7 @@ public final class AppVolumeEngine: @unchecked Sendable {
             for (key, tap) in self.taps {
                 let inPeak = Float(bitPattern: tap.gain.inputPeak.load(ordering: .relaxed))
                 let outPeak = Float(bitPattern: tap.gain.outputPeak.load(ordering: .relaxed))
-                Self.log.debug("tap \(key, privacy: .public): frames \(tap.gain.frames.load(ordering: .relaxed)) in \(inPeak) out \(outPeak) gain \(Float(bitPattern: tap.gain.target.load(ordering: .relaxed)))")
+                Self.log.debug("tap \(key, privacy: .public): cycles \(tap.gain.cycles.load(ordering: .relaxed)) inputs \(tap.gain.inputBuffers.load(ordering: .relaxed)) frames \(tap.gain.frames.load(ordering: .relaxed)) in \(inPeak) out \(outPeak) gain \(Float(bitPattern: tap.gain.target.load(ordering: .relaxed)))")
             }
         }
         timer.resume()

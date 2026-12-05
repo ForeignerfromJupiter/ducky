@@ -185,6 +185,14 @@ Tip: any app using the mic counts as a call, e.g. recording in Voice Memos.
       input, Ducky puts the locked mic back. Unlock → normal.
 - [ ] Settings › General › Updates: "Check Now" says up to date (or offers the new version).
 
+## Outputs that can't play
+
+- [ ] `ducky check-outputs` → every connected output "plays".
+- [ ] When the monitor's DisplayPort audio is stuck (after sleep; `ducky check-outputs` says
+      CAN'T PLAY): play a video on it → within ~1 s the popover shows "No sound from BenQ …" with
+      "Use MacBook Pro Speakers", and one notification appears. The button moves the sound.
+- [ ] Replug the monitor → the banner disappears within ~10 s.
+
 ## Self-update
 
 - [ ] `ducky update 0.2.1` → finds the latest release, "verified: Ducky.app … (checksum, Developer ID

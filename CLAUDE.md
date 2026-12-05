@@ -31,7 +31,7 @@ xcodebuild -project Ducky.xcodeproj -scheme Ducky -destination 'platform=macOS' 
 scripts/install.sh                                  # Release build → /Applications/Ducky.app, relaunch
 scripts/release.sh                                  # archive → Developer ID → notarized + stapled → build/release/Ducky-<version>.zip
 scripts/readme-screenshots.sh                       # Debug app renders the popover with sample data → framed PNGs in docs/images/screenshots
-build/DerivedData/Build/Products/Debug/ducky list|defaults|watch|apps|volume|ddc|crash-report|update|bench|set-output|set-input|set-alert
+build/DerivedData/Build/Products/Debug/ducky list|defaults|watch|apps|volume|ddc|crash-report|update|check-outputs|bench|set-output|set-input|set-alert
 ```
 
 - `Ducky.xcodeproj` is generated and git-ignored; `project.yml` is the source of truth.
@@ -190,6 +190,14 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
 - Browser tab reading (Accessibility) polls only while the popover is visible and a browser is
   playing/recording. Brave appends "- Memory usage - N MB" after the state; states are matched
   as exact " - "-separated segments.
+- **Outputs that can't play (OutputHealth, CoreAudio/OutputProbe.swift):** a device can be listed,
+  default, and show apps "playing" on it while macOS refuses to start its engine (seen on the BenQ
+  over DisplayPort: `AudioDeviceStart` → `kAudioHardwareNotRunningError` 'stop', coreaudiod
+  "Initialize failed"; `IsRunningSomewhere` still says 1, so it's useless as a signal, and
+  `killall coreaudiod` didn't fix it). `OutputProbe` starts a silent IO proc and stops it; it runs
+  only for outputs apps play on, every 30 s per device (10 s while silent, until it recovers), off
+  main. Silent default output → popover banner (with "Use <next by priority>") + one notification.
+  `ducky check-outputs` probes every output.
 - **Monitor volume:** when the active output has no macOS volume and is a display, the slider
   uses DDC (`AppModel.outputVolumeIsDisplay`); re-read on popover open (monitor buttons don't notify).
 - **Listener blocks** must be stored as `AudioObjectPropertyListenerBlock` so the same block object

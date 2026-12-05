@@ -201,6 +201,35 @@ struct UpdatedBanner: View {
     }
 }
 
+/// An output macOS refuses to run: apps "play" on it but nothing comes out.
+struct SilentOutputBanner: View {
+    let name: String
+    let fallback: DeviceEntry?
+    let model: AppModel
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "speaker.slash.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("No sound from \(name)")
+                    .font(.system(size: 11, weight: .medium))
+                Text("macOS can't start its audio. Unplug and replug its cable, or turn it off and on.")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            if let fallback {
+                Button("Use \(fallback.displayName)") { model.select(fallback, as: .output) }
+                    .controlSize(.small)
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.orange.opacity(0.12)))
+    }
+}
+
 struct PermissionBanner: View {
     let model: AppModel
 

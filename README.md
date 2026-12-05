@@ -55,6 +55,9 @@ Yes. Ducky detects any app using the microphone, so it works with every calling 
 **Why can't I change my monitor's volume on a Mac?**
 Monitors connected over DisplayPort or HDMI usually have no volume control in macOS. Ducky adjusts the monitor's own volume over the display cable (DDC/CI) instead, so the slider works.
 
+**Why is there no sound from my monitor or speaker even though it's selected?**
+Sometimes macOS keeps a device in the list but can't start its audio, often a monitor after it wakes from sleep. Ducky checks for this and says "No sound from …" in its menu, with a button to move the sound elsewhere. Unplugging and replugging the cable, or turning the monitor off and on, usually brings it back.
+
 **Can I send different apps to different speakers?**
 Not yet. Ducky shows which app is playing on which device and gives each its own volume; apps still play on the output macOS (or the app itself) chooses.
 

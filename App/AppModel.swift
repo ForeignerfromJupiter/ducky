@@ -44,6 +44,11 @@ final class AppModel {
     private(set) var displayVolumes: [String: OutputVolume] = [:]
     /// While the popover is open an automatic update waits (it would close it by relaunching).
     @ObservationIgnored private var popoverIsOpen = false
+    /// Output devices macOS refuses to run (they take audio but play nothing), by UID.
+    private(set) var silentOutputs: Set<String> = []
+    @ObservationIgnored private var outputHealth = OutputHealth()
+    @ObservationIgnored private var outputHealthRecheck: Task<Void, Never>?
+    @ObservationIgnored private var outputHealthProbing = false
     /// What auto-switch last did, shown briefly in the popover ("Switched output to …").
     private(set) var lastAutoSwitch: (message: String, date: Date)?
 
@@ -144,6 +149,7 @@ final class AppModel {
         if crashReporter.pending == nil { crashReporter.scanReports() }
         refreshDisplayVolume()
         refreshCapturePermission()
+        checkOutputHealth()
         browserTabs.refreshTrust()
         browserTabs.isVisible = true
     }
@@ -222,6 +228,65 @@ final class AppModel {
         store.setAutoSwitch(on)
     }
 
+    // MARK: Outputs that can't play
+
+    /// A silent device the sound is going to (the default output, or one apps play on), for the banner.
+    var silentOutputWarning: (name: String, fallback: DeviceEntry?)? {
+        let snapshot = monitor.snapshot
+        let playing = OutputHealth.playingOutputs(snapshot)
+        let affected = silentOutputs.filter { $0 == snapshot.defaultOutputUID || playing.contains($0) }
+        guard let uid = affected.contains(snapshot.defaultOutputUID ?? "") ? snapshot.defaultOutputUID : affected.sorted().first else { return nil }
+        let name = DeviceCatalog.displayName(uid: uid, systemName: snapshot.device(uid: uid)?.name ?? uid, settings: store.settings)
+        // Offer another output only when the silent one is the default (that's what a switch changes).
+        guard uid == snapshot.defaultOutputUID,
+              let fallback = OutputHealth.fallback(excluding: silentOutputs, snapshot: snapshot, settings: store.settings) else {
+            return (name, nil)
+        }
+        return (name, outputs.first { $0.uid == fallback.uid })
+    }
+
+    /// Probes the outputs `OutputHealth` says are due, one at a time off the main thread.
+    func checkOutputHealth() {
+        guard !isPreview, !outputHealthProbing else { return }
+        let due = outputHealth.devicesToProbe(snapshot: monitor.snapshot, now: Date())
+        guard !due.isEmpty || !silentOutputs.isEmpty else { return }
+        outputHealthProbing = true
+        Task {
+            for uid in due {
+                outputHealth.record(uid: uid, canPlay: await OutputProbe.canPlay(uid: uid))
+            }
+            outputHealthProbing = false
+            let newlySilent = outputHealth.silent.subtracting(silentOutputs)
+            if silentOutputs != outputHealth.silent {
+                Logger(subsystem: "com.ashik.audiorouter", category: "outputs")
+                    .notice("outputs that can't play: \(self.outputHealth.silent.sorted(), privacy: .public) (was \(self.silentOutputs.sorted(), privacy: .public))")
+                silentOutputs = outputHealth.silent
+            }
+            for uid in newlySilent where uid == monitor.snapshot.defaultOutputUID {
+                let name = DeviceCatalog.displayName(uid: uid, systemName: monitor.snapshot.device(uid: uid)?.name ?? uid, settings: store.settings)
+                notifier.postNotice(id: "silent-output", title: "No sound from \(name)",
+                                    body: "macOS can't start its audio. Unplug and replug its cable, or turn it off and on. Ducky can move the sound to another output from its menu.")
+            }
+            if silentOutputs.isEmpty {
+                notifier.removeNotice(id: "silent-output")
+                outputHealthRecheck?.cancel()
+                outputHealthRecheck = nil
+            } else if outputHealthRecheck == nil {
+                startOutputHealthRecheck()
+            }
+        }
+    }
+
+    /// Nothing else may change while a device is stuck, so look again on a timer.
+    private func startOutputHealthRecheck() {
+        outputHealthRecheck = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(OutputHealth.recheckSilent))
+                self?.checkOutputHealth()
+            }
+        }
+    }
+
     func setMicFollowsOutput(_ on: Bool) {
         store.setMicFollowsOutput(on)
     }
@@ -286,6 +351,7 @@ final class AppModel {
         if old.defaultOutputUID != new.defaultOutputUID { refreshDisplayVolume() }
         if old.clients != new.clients { store.recordSeenApps(new.clients) }
         applyVolumes()
+        checkOutputHealth()
         // Mid-call output change (headphones connected, a speaker took over): re-check the offer.
         if call.isActive, old.defaultOutputUID != new.defaultOutputUID {
             perform(callActions: callSwitch.outputChanged(snapshot: new, settings: store.settings))

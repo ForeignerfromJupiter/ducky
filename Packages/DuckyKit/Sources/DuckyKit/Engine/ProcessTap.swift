@@ -12,6 +12,9 @@ final class TapGain: @unchecked Sendable {
     var maxStepPerFrame: Float = 1.0 / (48_000 * 0.35)
     // Stats for verification (written by the IO thread, read by the engine).
     let frames = Atomic<UInt64>(0)
+    /// IO cycles run, and the input buffer count seen in the last one (tap missing if ≤ tap index).
+    let cycles = Atomic<UInt64>(0)
+    let inputBuffers = Atomic<UInt32>(0)
     let inputPeak = Atomic<UInt32>(0)
     let outputPeak = Atomic<UInt32>(0)
 
@@ -151,6 +154,8 @@ final class ProcessTap {
     ) {
         let inputs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
         let outputs = UnsafeMutableAudioBufferListPointer(output)
+        gain.cycles.add(1, ordering: .relaxed)
+        gain.inputBuffers.store(UInt32(inputs.count), ordering: .relaxed)
         let target = Float(bitPattern: gain.target.load(ordering: .relaxed))
         var current = gain.current
         let step = gain.maxStepPerFrame

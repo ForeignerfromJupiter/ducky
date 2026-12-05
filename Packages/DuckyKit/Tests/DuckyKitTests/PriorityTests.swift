@@ -282,3 +282,66 @@ struct MicFollowsOutputTests {
         #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(off)).micFollowsOutput == false)
     }
 }
+
+@Suite("Output health")
+struct OutputHealthTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    let devices = [Fixtures.benq, Fixtures.speakers, Fixtures.mic, Fixtures.sony, Fixtures.sonyMic]
+
+    func playing(on uids: [String], name: String = "IINA") -> AudioClient {
+        AudioClient(pid: 42, appBundleID: "com.colliderli.iina", appName: name, isPlaying: true, isRecording: false, isBackground: false, outputDeviceUIDs: uids, inputDeviceUIDs: [])
+    }
+
+    func snapshot(_ clients: [AudioClient]) -> AudioSnapshot {
+        var s = Fixtures.snapshot(devices: devices, output: Fixtures.benq)
+        s.clients = clients
+        return s
+    }
+
+    @Test func onlyOutputsWithAppsPlayingAreProbed() {
+        var health = OutputHealth()
+        #expect(health.devicesToProbe(snapshot: snapshot([]), now: t0).isEmpty)
+        let s = snapshot([playing(on: [Fixtures.benq.uid, AppVolumePlan.aggregateUIDPrefix + "x", "gone-device"])])
+        #expect(health.devicesToProbe(snapshot: s, now: t0) == [Fixtures.benq.uid])
+    }
+
+    @Test func workingDeviceIsReprobedEvery30Seconds() {
+        var health = OutputHealth()
+        let s = snapshot([playing(on: [Fixtures.benq.uid])])
+        _ = health.devicesToProbe(snapshot: s, now: t0)
+        health.record(uid: Fixtures.benq.uid, canPlay: true)
+        #expect(health.devicesToProbe(snapshot: s, now: t0 + 10).isEmpty)
+        #expect(health.devicesToProbe(snapshot: s, now: t0 + 30) == [Fixtures.benq.uid])
+    }
+
+    @Test func silentDeviceIsFlaggedRecheckedAndCleared() {
+        var health = OutputHealth()
+        let s = snapshot([playing(on: [Fixtures.benq.uid])])
+        _ = health.devicesToProbe(snapshot: s, now: t0)
+        health.record(uid: Fixtures.benq.uid, canPlay: false)
+        #expect(health.silent == [Fixtures.benq.uid])
+        // Re-checked every 10 s even with nothing playing, so the warning clears once it works.
+        #expect(health.devicesToProbe(snapshot: snapshot([]), now: t0 + 10) == [Fixtures.benq.uid])
+        health.record(uid: Fixtures.benq.uid, canPlay: nil)
+        #expect(health.silent == [Fixtures.benq.uid])
+        health.record(uid: Fixtures.benq.uid, canPlay: true)
+        #expect(health.silent.isEmpty)
+    }
+
+    @Test func disconnectedDeviceIsForgotten() {
+        var health = OutputHealth()
+        _ = health.devicesToProbe(snapshot: snapshot([playing(on: [Fixtures.sony.uid])]), now: t0)
+        health.record(uid: Fixtures.sony.uid, canPlay: false)
+        var gone = Fixtures.snapshot(devices: [Fixtures.benq, Fixtures.speakers, Fixtures.mic], output: Fixtures.benq)
+        gone.clients = []
+        #expect(health.devicesToProbe(snapshot: gone, now: t0 + 60).isEmpty)
+        #expect(health.silent.isEmpty)
+    }
+
+    @Test func fallbackSkipsSilentDevices() {
+        let s = settings(recording: Fixtures.all)
+        let snap = Fixtures.snapshot(devices: [Fixtures.benq, Fixtures.speakers, Fixtures.mic], output: Fixtures.benq)
+        #expect(OutputHealth.fallback(excluding: [Fixtures.benq.uid], snapshot: snap, settings: s)?.uid == Fixtures.speakers.uid)
+        #expect(OutputHealth.fallback(excluding: [], snapshot: snap, settings: s)?.uid == Fixtures.benq.uid)
+    }
+}

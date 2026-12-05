@@ -28,6 +28,9 @@ struct MenuContentView: View {
             } else if let update = model.updates.availableUpdate {
                 UpdateBanner(update: update, updates: model.updates).padding(.bottom, 6)
             }
+            if let warning = model.silentOutputWarning {
+                SilentOutputBanner(name: warning.name, fallback: warning.fallback, model: model).padding(.bottom, 6)
+            }
             if model.needsCapturePermission {
                 PermissionBanner(model: model).padding(.bottom, 6)
             }

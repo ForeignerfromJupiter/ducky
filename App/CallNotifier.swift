@@ -47,6 +47,27 @@ final class CallNotifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// A plain notice (no buttons), replaced by a later one with the same id.
+    func postNotice(id: String, title: String, body: String) {
+        Task {
+            let center = UNUserNotificationCenter.current()
+            if !askedForPermission {
+                askedForPermission = true
+                _ = try? await center.requestAuthorization(options: [.alert])
+            }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        }
+    }
+
+    func removeNotice(id: String) {
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [id])
+        center.removePendingNotificationRequests(withIdentifiers: [id])
+    }
+
     func removeSuggestion() {
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: [Self.identifier])
