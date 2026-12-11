@@ -107,6 +107,7 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
     Engine/                 ProcessTap, AppVolumeEngine (serial queue, diffed apply, debug stats
                             every 3 s), AudioCapturePermission (TCC preflight/request via dlsym)
     CallDetector.swift      pure: call state from mic use, grace period
+    DictationApps.swift     pure: dictation apps (Hex, Superwhisper…) that don't count as calls by default
     Browser/                tab labels (BrowserTabParser), Accessibility reader, BrowserTabMonitor
     Model/                  AudioDevice, AudioSnapshot, OutputVolume, AudioClient/AppActivity,
                             TransportType, DeviceIcon,
@@ -169,7 +170,9 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
   Test from Debug: `--debug-update-from <old version>` (copy the app somewhere writable, quit the
   installed Ducky first); `ducky update <old version>` downloads + verifies without installing.
 - **Calls and ducking:** `CallDetector` (pure): any non-background app using the mic = call,
-  minus `callTriggerExclusions`, held for `callEndGraceSeconds`. `AppVolumePlan.specs` lowers
+  minus dictation tools (`DictationApps`: known bundle IDs, or "whisper"/"dictat…" in the name) and
+  the user's "Starts a call" choices (`callTriggerExclusions`/`callTriggerInclusions`, which win;
+  `AppSettings.triggersCall`), held for `callEndGraceSeconds`. `AppVolumePlan.specs` lowers
   every other playing app to own volume × `duckLevel` unless in `neverLowerApps`. A call app on
   several devices is split: call on the non-default device(s), its media on the default output
   gets lowered (`callDevices`). Per-device app volume (`appDeviceVolumes`) when an app plays on

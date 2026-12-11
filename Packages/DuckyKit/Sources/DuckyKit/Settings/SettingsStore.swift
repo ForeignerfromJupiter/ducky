@@ -71,6 +71,7 @@ public final class SettingsStore {
             settings.appDeviceVolumes = settings.appDeviceVolumes.filter { !$0.key.hasPrefix(appKey + "|") }
             settings.mutedApps.remove(appKey)
             settings.callTriggerExclusions.remove(appKey)
+            settings.callTriggerInclusions.remove(appKey)
             settings.neverLowerApps.remove(appKey)
         }
     }
@@ -108,10 +109,17 @@ public final class SettingsStore {
     public func setDuckLevel(_ value: Float) { update { $0.duckLevel = min(max(value, 0), 1) } }
     public func setCallEndGrace(_ seconds: Double) { update { $0.callEndGraceSeconds = min(max(seconds, 0), 60) } }
 
-    /// Whether this app's mic use counts as a call.
+    /// Whether this app's mic use counts as a call. Stored as an explicit choice, so it wins over
+    /// the dictation-app default either way.
     public func setTriggersCall(_ triggers: Bool, appKey: String) {
         update { settings in
-            if triggers { settings.callTriggerExclusions.remove(appKey) } else { settings.callTriggerExclusions.insert(appKey) }
+            if triggers {
+                settings.callTriggerExclusions.remove(appKey)
+                settings.callTriggerInclusions.insert(appKey)
+            } else {
+                settings.callTriggerExclusions.insert(appKey)
+                settings.callTriggerInclusions.remove(appKey)
+            }
         }
     }
 

@@ -22,6 +22,7 @@ struct AppSettingsCodingTests {
         duckLevel: 0.6,
         callEndGraceSeconds: 9,
         callTriggerExclusions: ["com.example.dictation"],
+        callTriggerInclusions: ["com.example.voicenotes"],
         neverLowerApps: ["com.example.radio"],
         knownApps: ["com.example.music": "Music"],
         checkForUpdates: false,

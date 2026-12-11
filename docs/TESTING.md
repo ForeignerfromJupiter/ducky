@@ -159,7 +159,8 @@ connecting the Sony XM updates the list within 1 s; switching works in one click
       during the call YouTube (BenQ card) shows "Lowered for call" and drops; Meet (MacBook card)
       stays. Each card's Brave slider changes only that device.
 - [ ] Settings › Volume: change "Lower them to" (0% = silent during calls) and "Bring volumes
-      back"; untick "Starts a call" for a dictation app → using it no longer lowers others;
+      back"; a dictation app (Hex, Superwhisper…) using the mic doesn't lower others and shows
+      "Starts a call" unticked; ticking it makes it count; unticking another app does the opposite;
       untick "Lowered in calls" for an app → it stays loud.
 - [ ] While a tap runs, `ducky list` (a different process) does NOT show any
       "Ducky" device — the aggregates are private, so no app can pick them as a mic.

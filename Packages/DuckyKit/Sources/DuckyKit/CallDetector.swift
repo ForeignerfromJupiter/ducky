@@ -2,7 +2,7 @@ import Foundation
 
 /// Whether a call is going on, and which apps are in it. Any app using a microphone counts —
 /// WhatsApp, Slack, Zoom, Teams, Meet in a browser, Granola, apps installed later — except
-/// background processes and apps the user excluded (e.g. dictation tools).
+/// background processes, dictation tools (`DictationApps`) and apps the user excluded.
 public struct CallState: Equatable, Sendable {
     /// App key (bundle ID) → display name of each app using the mic.
     public var callApps: [String: String]
@@ -39,7 +39,7 @@ public struct CallDetector: Sendable {
         var micApps: [String: String] = [:]
         for client in snapshot.clients where client.isRecording && !client.isBackground {
             let key = client.appBundleID ?? client.appName
-            guard !settings.callTriggerExclusions.contains(key) else { continue }
+            guard settings.triggersCall(appKey: key, name: client.appName) else { continue }
             micApps[key] = client.appName
         }
         if !micApps.isEmpty {

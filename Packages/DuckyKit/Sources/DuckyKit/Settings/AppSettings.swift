@@ -108,8 +108,11 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var duckLevel: Float
     /// How long after the mic stops before volumes come back (seconds).
     public var callEndGraceSeconds: Double
-    /// Apps whose mic use doesn't count as a call (e.g. dictation tools), by bundle ID.
+    /// Apps the user said don't start a call, by bundle ID.
     public var callTriggerExclusions: Set<String>
+    /// Apps the user said do start a call, by bundle ID: overrides `DictationApps`, which
+    /// otherwise don't count (see `triggersCall`).
+    public var callTriggerInclusions: Set<String>
     /// Apps never lowered during calls, by bundle ID.
     public var neverLowerApps: Set<String>
     /// Every app seen playing or using the mic: bundle ID → name (for Settings › Volume).
@@ -142,6 +145,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         duckLevel: Float = 0.3,
         callEndGraceSeconds: Double = 5,
         callTriggerExclusions: Set<String> = [],
+        callTriggerInclusions: Set<String> = [],
         neverLowerApps: Set<String> = [],
         knownApps: [String: String] = [:],
         checkForUpdates: Bool = true,
@@ -166,6 +170,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.duckLevel = duckLevel
         self.callEndGraceSeconds = callEndGraceSeconds
         self.callTriggerExclusions = callTriggerExclusions
+        self.callTriggerInclusions = callTriggerInclusions
         self.neverLowerApps = neverLowerApps
         self.knownApps = knownApps
         self.checkForUpdates = checkForUpdates
@@ -174,6 +179,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.lockDevices = lockDevices
         self.lockedOutputUID = lockedOutputUID
         self.lockedInputUID = lockedInputUID
+    }
+
+    /// Whether this app's mic use counts as a call: the user's choice if they made one, otherwise
+    /// yes for every app except known dictation tools.
+    public func triggersCall(appKey: String, name: String?) -> Bool {
+        if callTriggerExclusions.contains(appKey) { return false }
+        if callTriggerInclusions.contains(appKey) { return true }
+        return !DictationApps.contains(appKey: appKey, name: name)
     }
 
     public func priority(for direction: DeviceDirection) -> [String] {
@@ -196,7 +209,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case version, devices, alertSoundsFollowOutput, autoSwitch, outputPriority, inputPriority, showBrowserTabs, appVolumes, appDeviceVolumes, mutedApps
         case lowerOthersDuringCalls, duckLevel, callEndGraceSeconds, callTriggerExclusions, neverLowerApps, knownApps
         case checkForUpdates, installUpdatesAutomatically, callSwitchMode, lockDevices, lockedOutputUID, lockedInputUID
-        case micFollowsOutput
+        case micFollowsOutput, callTriggerInclusions
     }
 
     public init(from decoder: any Decoder) throws {
@@ -216,6 +229,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         duckLevel = try c.decodeIfPresent(Float.self, forKey: .duckLevel) ?? 0.3
         callEndGraceSeconds = try c.decodeIfPresent(Double.self, forKey: .callEndGraceSeconds) ?? 5
         callTriggerExclusions = try c.decodeIfPresent(Set<String>.self, forKey: .callTriggerExclusions) ?? []
+        callTriggerInclusions = try c.decodeIfPresent(Set<String>.self, forKey: .callTriggerInclusions) ?? []
         neverLowerApps = try c.decodeIfPresent(Set<String>.self, forKey: .neverLowerApps) ?? []
         knownApps = try c.decodeIfPresent([String: String].self, forKey: .knownApps) ?? [:]
         checkForUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkForUpdates) ?? true

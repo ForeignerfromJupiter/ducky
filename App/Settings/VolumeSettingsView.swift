@@ -128,7 +128,7 @@ private struct AppSettingsRow: View {
                 .font(.caption.monospacedDigit())
                 .frame(width: 34, alignment: .trailing)
             Toggle("Starts a call", isOn: Binding(
-                get: { !settings.callTriggerExclusions.contains(appKey) },
+                get: { settings.triggersCall(appKey: appKey, name: settings.knownApps[appKey]) },
                 set: { model.store.setTriggersCall($0, appKey: appKey) }
             ))
             .toggleStyle(.checkbox)

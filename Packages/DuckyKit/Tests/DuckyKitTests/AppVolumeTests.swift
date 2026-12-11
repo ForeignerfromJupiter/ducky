@@ -101,6 +101,37 @@ struct DuckingTests {
         #expect(!detector.evaluate(snapshot: snapshot([music, dictation, siri]), settings: settings, now: t0).state.isActive)
     }
 
+    @Test func dictationAppsDontStartACallByDefault() {
+        var detector = CallDetector()
+        let hex = AudioClient(objectID: 93, pid: 903, appBundleID: "anomaly.hex", appName: "Hex", isPlaying: true, isRecording: true,
+                              outputDeviceUIDs: [Fixtures.benq.uid], inputDeviceUIDs: [Fixtures.mic.uid])
+        let unknownWhisper = AudioClient(objectID: 94, pid: 904, appBundleID: "com.example.notes", appName: "Super Whisper Notes", isRecording: true,
+                                         inputDeviceUIDs: [Fixtures.mic.uid])
+        let state = detector.evaluate(snapshot: snapshot([music, hex, unknownWhisper, whatsapp]), settings: AppSettings(), now: t0).state
+        #expect(state.callApps == ["net.whatsapp.WhatsApp": "WhatsApp"])
+    }
+
+    @Test func userChoiceWinsOverTheDictationDefault() {
+        let settings = AppSettings(callTriggerExclusions: ["net.whatsapp.WhatsApp"], callTriggerInclusions: ["anomaly.hex"])
+        #expect(settings.triggersCall(appKey: "anomaly.hex", name: "Hex"))
+        #expect(!settings.triggersCall(appKey: "net.whatsapp.WhatsApp", name: "WhatsApp"))
+        #expect(!AppSettings().triggersCall(appKey: "ANOMALY.HEX", name: nil))
+        #expect(AppSettings().triggersCall(appKey: "us.zoom.xos", name: "zoom.us"))
+    }
+
+    @MainActor @Test func tickingStartsACallIsRememberedBothWays() {
+        let url = FileManager.default.temporaryDirectory.appending(path: "AudioRouterTests-\(UUID().uuidString)/settings.json")
+        let store = SettingsStore(fileURL: url)
+        store.setTriggersCall(true, appKey: "anomaly.hex")
+        #expect(store.settings.triggersCall(appKey: "anomaly.hex", name: "Hex"))
+        store.setTriggersCall(false, appKey: "anomaly.hex")
+        #expect(!store.settings.triggersCall(appKey: "anomaly.hex", name: "Hex"))
+        #expect(store.settings.callTriggerInclusions.isEmpty)
+        store.setTriggersCall(true, appKey: "anomaly.hex")
+        store.resetApp("anomaly.hex")
+        #expect(!store.settings.triggersCall(appKey: "anomaly.hex", name: "Hex"))
+    }
+
     @Test func callStaysOnThroughGraceThenEnds() {
         var detector = CallDetector()
         let settings = AppSettings(callEndGraceSeconds: 5)
