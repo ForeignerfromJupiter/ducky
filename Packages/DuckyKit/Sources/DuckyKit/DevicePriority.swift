@@ -78,23 +78,34 @@ public enum DevicePriority {
     /// The mic to use while `outputUID` is the output (`AppSettings.micFollowsOutput`):
     /// 1. the output device's own mic (a headset that is one device with both directions);
     /// 2. its other half (Bluetooth headsets on macOS 27 are `<MAC>:output` + `<MAC>:input`);
+    ///    with `headsetMicOnlyForCalls`, a Bluetooth headset's mic only while a call is on (or when
+    ///    there's no other usable mic), since using it drops the headset to call quality;
     /// 3. otherwise the preferred mic that isn't a Bluetooth headset's, since a headset's mic is
     ///    no use while the sound plays elsewhere (and switches the headset to call audio);
     /// 4. failing that, the preferred mic.
-    public static func micForOutput(_ outputUID: String?, snapshot: AudioSnapshot, settings: AppSettings) -> AudioDevice? {
-        let usable = snapshot.devices.filter { $0.canBeDefault(for: .input) && !DeviceCatalog.isHidden($0, settings: settings) }
-        if let outputUID {
-            if let same = usable.first(where: { $0.uid == outputUID }) { return same }
-            let suffix = ":output"
-            if outputUID.hasSuffix(suffix) {
-                let inputUID = outputUID.dropLast(suffix.count) + ":input"
-                if let half = usable.first(where: { $0.uid == inputUID }) { return half }
-            }
-        }
+    public static func micForOutput(_ outputUID: String?, snapshot: AudioSnapshot, settings: AppSettings, context: MicContext = MicContext()) -> AudioDevice? {
         var notHeadsets = snapshot
-        notHeadsets.devices = snapshot.devices.filter { $0.transport != .bluetooth && $0.transport != .bluetoothLE }
-        return preferredDevice(for: .input, snapshot: notHeadsets, settings: settings)
-            ?? preferredDevice(for: .input, snapshot: snapshot, settings: settings)
+        notHeadsets.devices = snapshot.devices.filter { !$0.isBluetooth && !(context.lidClosed && $0.uid == builtInMicUID) }
+        let otherMic = preferredDevice(for: .input, snapshot: notHeadsets, settings: settings)
+        if let headsetMic = headsetMic(of: outputUID, snapshot: snapshot, settings: settings) {
+            let avoid = settings.headsetMicOnlyForCalls && !context.isOnCall && headsetMic.isBluetooth
+            return avoid ? otherMic ?? headsetMic : headsetMic
+        }
+        return otherMic ?? preferredDevice(for: .input, snapshot: snapshot, settings: settings)
+    }
+
+    /// The Mac's own mic, which hears nothing while the lid is closed.
+    static let builtInMicUID = "BuiltInMicrophoneDevice"
+
+    /// The mic on the headset `outputUID` belongs to, if it has a usable one.
+    private static func headsetMic(of outputUID: String?, snapshot: AudioSnapshot, settings: AppSettings) -> AudioDevice? {
+        guard let outputUID else { return nil }
+        let usable = snapshot.devices.filter { $0.canBeDefault(for: .input) && !DeviceCatalog.isHidden($0, settings: settings) }
+        if let same = usable.first(where: { $0.uid == outputUID }) { return same }
+        let suffix = ":output"
+        guard outputUID.hasSuffix(suffix) else { return nil }
+        let inputUID = outputUID.dropLast(suffix.count) + ":input"
+        return usable.first { $0.uid == inputUID }
     }
 
     /// The priority list as Settings shows it: list order, hidden devices left out.
@@ -124,6 +135,23 @@ public enum DevicePriority {
         var next = reordered.makeIterator()
         return list.map { visibleSet.contains($0) ? (next.next() ?? $0) : $0 }
     }
+}
+
+/// What besides the output decides the mic (`DevicePriority.micForOutput`).
+public struct MicContext: Equatable, Sendable {
+    /// An app is in a call (not dictation or an AI assistant).
+    public var isOnCall: Bool
+    /// The MacBook's lid is closed, which disconnects its own mic although macOS still lists it.
+    public var lidClosed: Bool
+
+    public init(isOnCall: Bool = false, lidClosed: Bool = false) {
+        self.isOnCall = isOnCall
+        self.lidClosed = lidClosed
+    }
+}
+
+extension AudioDevice {
+    var isBluetooth: Bool { transport == .bluetooth || transport == .bluetoothLE }
 }
 
 extension DeviceRecord {

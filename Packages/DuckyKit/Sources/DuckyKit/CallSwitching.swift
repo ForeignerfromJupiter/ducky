@@ -157,20 +157,35 @@ public struct CallSwitchCoordinator: Sendable {
             pending = nil
             actions.append(.clearSuggestion)
         }
-        if let applied {
-            var restore = CallSwitchTarget()
-            for direction in DeviceDirection.allCases {
-                // Only undo what's still ours, and only to a device that's still there.
-                guard let ours = applied.uid(for: direction), snapshot.defaultUID(for: direction.role) == ours,
-                      let previous = saved.uid(for: direction), snapshot.device(uid: previous) != nil else { continue }
-                if direction == .output { restore.outputUID = previous } else { restore.inputUID = previous }
-            }
-            if !restore.isEmpty { actions.append(.restore(restore)) }
-        }
+        if let restore = restoreTarget(snapshot: snapshot) { actions.append(.restore(restore)) }
         applied = nil
         dismissedOn = nil
         saved = CallSwitchTarget()
         return actions
+    }
+
+    /// The output "Move back" would return to.
+    public func previousOutput(snapshot: AudioSnapshot) -> String? { restoreTarget(snapshot: snapshot)?.outputUID }
+
+    /// "Move back", during the call: undoes Ducky's switch and doesn't offer it again on that output.
+    public mutating func moveBack(snapshot: AudioSnapshot) -> Action? {
+        guard let restore = restoreTarget(snapshot: snapshot) else { return nil }
+        dismissedOn = restore.outputUID
+        applied = nil
+        saved = CallSwitchTarget()
+        return .restore(restore)
+    }
+
+    /// The devices to go back to: only what's still as Ducky set it, and only to a device that's still there.
+    private func restoreTarget(snapshot: AudioSnapshot) -> CallSwitchTarget? {
+        guard let applied else { return nil }
+        var restore = CallSwitchTarget()
+        for direction in DeviceDirection.allCases {
+            guard let ours = applied.uid(for: direction), snapshot.defaultUID(for: direction.role) == ours,
+                  let previous = saved.uid(for: direction), snapshot.device(uid: previous) != nil else { continue }
+            if direction == .output { restore.outputUID = previous } else { restore.inputUID = previous }
+        }
+        return restore.isEmpty ? nil : restore
     }
 
     private mutating func apply(_ target: CallSwitchTarget, snapshot: AudioSnapshot) -> Action {

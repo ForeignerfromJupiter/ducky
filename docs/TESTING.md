@@ -84,17 +84,30 @@ connecting the Sony XM updates the list within 1 s; switching works in one click
 
 **Popover**
 
-- [ ] The menu bar glyph is a speaker; with the XM as output it's headphones; muted shows a slashed speaker.
-- [ ] Header shows "Ducky" and an Auto-switch switch. Devices show round icons, the active
-      one tinted with a checkmark, and a subtitle (connection type; system name when renamed).
-- [ ] Under the active output, a volume row: on the BenQ it says "Volume is set on the device
-      itself"; switch to MacBook speakers and a slider appears. Dragging it changes the volume
-      smoothly; the volume keys move the slider; clicking the speaker icon mutes/unmutes.
-- [ ] Settings… and Quit in the footer; ⌘, and ⌘Q still work.
+- [ ] The menu opens with the output's name, a round button per output (more than four: three and "+N"), one big number and
+      its bar, a row per app and the microphone. Ducky uses ~0% CPU, open or closed.
+- [ ] Drag the bar, click a spot on it, click the number to type, scroll with two fingers, use the arrow keys → the volume
+      follows each time. Volume keys move the bar. M, a right-click or the round speaker button mutes.
+- [ ] Click a round button at the top → everything moves there. "+N" opens "Play all apps on".
+- [ ] On an output macOS can't set, the menu says to use the device's own buttons.
+- [ ] "…" › Switch by Itself, Stay on <output> (small lock on its button), Lower Other Apps During Calls, Settings…,
+      Quit. ⌘, and ⌘Q work while the menu is open.
+- [ ] The microphone's round button opens "Listen with"; the row says "In use by …" in amber while an app records.
+
+**One app on another output**
+
+- [ ] Two apps playing. Click the round button next to one, pick another output → only that app moves, with a short fade and
+      without being heard on both. Its button takes its colour, the row says "on XM6", "All apps" becomes "Apps on BenQ".
+- [ ] Its own bar still sets its volume there; the big number doesn't change it.
+- [ ] Pause it, wait 10 s, play again → it comes back on the chosen output, not on the old one first.
+- [ ] Disconnect that output → the app plays with the rest (turned down if it was headphones). Reconnect → it moves back.
+- [ ] Pick the output in use for it → its button is plain again. Picking one at the top moves apps that had the same choice for good.
+- [ ] Send the call's app to an output → no offer to move the call. Video on Bluetooth: lips and voice still match?
+- [ ] Quit Ducky → the app plays where the rest does, at full volume.
 
 **Apps playing / using the mic**
 
-- [ ] Play something in Brave → "Brave Browser" with its icon and an animated waveform appears
+- [ ] Play something in Brave → "Brave Browser" with its icon and a waveform appears
       under the device it plays on (BenQ) within ~1 s; it disappears ~1 s after you pause.
 - [ ] `ducky apps` and `watch` agree ("▶ playing Brave Browser on BenQ PD2706QN").
 - [ ] Join a Meet in Brave → "Brave Browser · Using mic" under the MacBook microphone.
@@ -142,24 +155,26 @@ connecting the Sony XM updates the list within 1 s; switching works in one click
 
 ## Phase 3: per-app volume and lowering during calls
 
-- [ ] One app playing on a device → no app slider (the device slider is enough). Play a second
-      app on the same device → each gets its own slider. An app alone on its device that was left
-      lower or muted shows "Set to 86% · Reset" instead.
-- [ ] Play the Music app with another app on the same device. Its row has a slider at 100%. Drag to 30% → a
+- [ ] Every app playing has a row: icon, name, tab, percentage and its own line. An app on another output says
+      "on <output>". Hover → Mute and "…" (Movie Mode, Set to 100%, Type a Level…).
+- [ ] Play the Music app with another app on the same device. Its line is at 100%. Drag to 30% → a
       "System Audio Recording" prompt appears once; allow it → Music fades to ~30% within half a
       second. No gap, click or doubled sound. Back to 100% → normal, untouched.
 - [ ] Mute button on the Music row → silent; again → back. Survives quitting and reopening Audio
       Router; quitting Ducky itself → Music plays at full volume immediately.
+- [ ] Pause and play Music at 30%, and again muted → no loud moment when it starts (0.2.5).
+- [ ] With something playing, open and close the menu, wait 30 s → Ducky's CPU in Activity Monitor is
+      ~0% (0.2.5).
 - [ ] Switch the output while Music is at 30% → still 30% on the new device after a moment.
-- [ ] Start a WhatsApp/FaceTime/Slack call (or Meet in Brave) with Music playing → green "On a
-      call · WhatsApp" banner; Music shows "Lowered for call" and drops to 30% of its level;
+- [ ] Start a WhatsApp/FaceTime/Slack call (or Meet in Brave) with Music playing →
+      WhatsApp's row says "On the call"; Music says "Back to 85% after call", drops to 30% of its level and shows an
+      empty ring where it goes back to; drag Music during the call → counts for this call only;
       the call's volume is unchanged. Hang up → Music comes back after ~5 s.
-- [ ] Banner switch off → Music back to its own level during the call.
+- [ ] "…" › Lower Other Apps During Calls off → Music back to its own level during the call.
 - [ ] Meet in Brave with Meet's output set to the MacBook speakers, YouTube in Brave on the BenQ:
-      during the call YouTube (BenQ card) shows "Lowered for call" and drops; Meet (MacBook card)
-      stays. Each card's Brave slider changes only that device.
+      during the call YouTube's row drops; Meet's row (on the MacBook) stays. Each Brave row changes only that device.
 - [ ] Settings › Volume: change "Lower them to" (0% = silent during calls) and "Bring volumes
-      back"; a dictation app (Hex, Superwhisper…) using the mic doesn't lower others and shows
+      back"; a dictation app or AI assistant (Hex, Claude, ChatGPT…) using the mic doesn't lower others and shows
       "Starts a call" unticked; ticking it makes it count; unticking another app does the opposite;
       untick "Lowered in calls" for an app → it stays loud.
 - [ ] While a tap runs, `ducky list` (a different process) does NOT show any
@@ -173,8 +188,8 @@ Tip: any app using the mic counts as a call, e.g. recording in Voice Memos.
 
 - [ ] Output = BenQ (a speaker), start a call → menu bar dot; notification "Switch to MacBook
       Pro Speakers for this call?" with Switch / Not now (allow notifications the first time);
-      the popover's call banner offers the same.
-- [ ] Switch → output moves to the MacBook speakers ("Using … for this call"). End the call →
+      in the menu, the MacBook's button opens into "Move to MacBook", with "Not now" beside it.
+- [ ] Switch → output moves to the MacBook speakers ("Call moved here", "Move back" returns it). End the call →
       after the grace period, back to the BenQ.
 - [ ] Not now → nothing changes, and it isn't offered again on the BenQ during that call.
 - [ ] Headphones (XM) as output, start a call → no suggestion at all.
@@ -202,10 +217,10 @@ Tip: any app using the mic counts as a call, e.g. recording in Voice Memos.
       `open <scratch>/Ducky.app --args --debug-update-from 0.2.1`, leave the popover closed → within
       ~10 s Ducky quits and reopens; `<scratch>/Ducky.app` is now the latest release (Info.plist
       version), and its popover says "Ducky updated to …" once. Quit it, reopen /Applications/Ducky.app.
-- [ ] Same, with the popover open or during a call → it waits ("ready to install") and installs
+- [ ] Same, with the popover open or during a call → it waits ("Ducky … is ready") and installs
       within 30 s of both ending.
 - [ ] The installed (Apple Development) Ducky: Settings › General shows "can't update itself", the
-      banner offers Download, not Update.
+      banner offers Download, not Install and Relaunch.
 
 ## 0.2.1: crash reports and reopen
 
@@ -217,3 +232,38 @@ Tip: any app using the mic counts as a call, e.g. recording in Voice Memos.
 - [ ] Quit normally (menu Quit, or `pkill -x Ducky`) → Ducky does not reopen.
 - [ ] Open Ducky twice (double-click the app while it runs) → still one menu bar icon.
 - [ ] `ducky crash-report` prints the summary and link for the latest report.
+
+## Next release: headset mic for calls, volume keys, Movie mode, scenes
+
+- [ ] XM playing music, dictate with Hex or talk to Claude → the input stays on the MacBook mic and the
+      music keeps its full quality.
+- [ ] XM as the output, start a real call → the input moves to the XM mic; hang up → back to the
+      MacBook mic after the "bring volumes back" delay. Pick another mic by hand first → it's left alone.
+- [ ] Lid closed with the monitor attached, XM connected → the XM mic is used (the Mac's hears nothing).
+- [ ] BenQ as the output: volume up/down/mute keys change the monitor's own volume and show Ducky's
+      small display top right; Shift-Option gives smaller steps; it disappears after about a second.
+      Change the volume with the monitor's buttons, then press a key → it carries on from there.
+- [ ] Let the BenQ sleep, wake it, press a volume key straight away → the slider stays in the menu and the
+      keys keep working.
+- [ ] Any other output → the keys and macOS's own display work as always.
+- [ ] A film in Brave: click the film icon → voices clearer, quiet scenes louder, explosions softer, no
+      click when turning it on or off, lips still in sync.
+- [ ] Music lowered during a call at 100% own volume → fades back up when the call ends, no jump.
+- [ ] Set an output, its volume and an app's volume, then + in the menu, name it, Save → a chip appears,
+      highlighted. Change an app's volume → no longer highlighted; click it → everything is back.
+- [ ] Two scenes on different outputs → clicking moves the sound, and it arrives at the saved volume, not
+      louder. A Bluetooth output keeps the saved volume too.
+- [ ] Use a scene whose output isn't connected → the menu names it, apps still change, the output stays.
+- [ ] A scene saved with a hand-picked mic → that mic is used, and stays after a call ends.
+- [ ] Shortcuts app: "Use Scene" lists the scenes and runs, also when Ducky wasn't open.
+- [ ] Speakers at 60%, music playing on headphones → turn the headphones off: the sound moves to the next
+      output at 25% and the on-screen display shows it. Same with the BenQ as the next output.
+- [ ] Same with nothing playing, or after picking the speakers in the menu first → volume unchanged.
+- [ ] Speakers already below 25% → volume unchanged.
+- [ ] Two apps on one output: click a percentage, type 40, Return → 40%. Escape keeps the old volume. The
+      reset arrow shows only when an app isn't at 100%.
+- [ ] After publishing 0.2.5: replace the local build in /Applications with the released app, allow
+      Accessibility and System Audio Recording again, check launch at login → Settings › General no
+      longer says "can't update itself".
+- [ ] At the release after that: the banner and Settings › General show Install and Relaunch → one
+      click downloads, installs and reopens Ducky, with no permission questions.

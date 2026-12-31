@@ -40,6 +40,26 @@ struct CallSwitchingTests {
         }
     }
 
+    @Test func moveBackUndoesTheSwitchAndIsntOfferedAgain() {
+        for mode in [CallSwitchMode.suggest, .automatic] {
+            var c = CallSwitchCoordinator()
+            _ = c.callStarted(snapshot: snapshot(output: Fixtures.benq), settings: settings(mode))
+            _ = c.accept(snapshot: snapshot(output: Fixtures.benq), settings: settings(mode))
+            #expect(c.moveBack(snapshot: snapshot(output: Fixtures.speakers)) == .restore(CallSwitchTarget(outputUID: benq)))
+            #expect(c.switchedForCall == nil)
+            #expect(c.outputChanged(snapshot: snapshot(output: Fixtures.benq), settings: settings(mode)).isEmpty)
+            #expect(c.callEnded(snapshot: snapshot(output: Fixtures.benq)).isEmpty)
+        }
+    }
+
+    @Test func thereIsNothingToMoveBackAfterPickingAnotherOutput() {
+        var c = CallSwitchCoordinator()
+        _ = c.callStarted(snapshot: snapshot(output: Fixtures.benq), settings: settings())
+        #expect(c.moveBack(snapshot: snapshot(output: Fixtures.benq)) == nil)
+        _ = c.accept(snapshot: snapshot(output: Fixtures.benq), settings: settings())
+        #expect(c.moveBack(snapshot: snapshot(output: Fixtures.sony)) == nil)
+    }
+
     @Test func acceptSwitchesAndCallEndGoesBack() {
         var c = CallSwitchCoordinator()
         _ = c.callStarted(snapshot: snapshot(output: Fixtures.benq), settings: settings())

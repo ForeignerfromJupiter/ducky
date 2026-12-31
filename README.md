@@ -11,23 +11,27 @@ Use it to move sound between your Mac's speakers, AirPods and other Bluetooth he
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/popover-everyday-dark.png">
-    <img src="docs/images/screenshots/popover-everyday-light.png" width="400" alt="Ducky's menu bar menu: Brave (YouTube Music) and Music share a BenQ monitor, each with its own volume slider">
+    <img src="docs/images/screenshots/popover-everyday-light.png" width="400" alt="Ducky's menu bar menu: Brave (YouTube Music) and Music share a BenQ monitor, one big number for the main volume, and a bar and an output button for each app">
   </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/screenshots/popover-call-dark.png">
-    <img src="docs/images/screenshots/popover-call-light.png" width="400" alt="Ducky during a WhatsApp call: Music is lowered automatically and Ducky offers to move the call to the MacBook speakers">
+    <img src="docs/images/screenshots/popover-call-light.png" width="400" alt="Ducky during a WhatsApp call: Music is lowered automatically and the MacBook button offers to move the call there">
   </picture>
 </p>
 
 ## Features
 
 - **Switch audio output and input from the menu bar.** One click to move sound to your speakers, headphones, AirPods or monitor. The list updates as Bluetooth, USB and aux devices connect and disconnect.
-- **Switch audio devices automatically.** Put your outputs and inputs in order once; when a device connects, or the one in use disconnects, Ducky picks the best one available, and undoes macOS jumping to a Bluetooth headset's microphone. The mic follows the sound: a headset's mic while it plays on the headset, your Mac's (or the mic you put first) everywhere else.
-- **Per-app volume control.** When two or more apps share a device, each gets its own volume slider, like a volume mixer for Mac. Works with any app, including ones you install later.
-- **Lower music during calls automatically (audio ducking).** As soon as any app uses the microphone (Zoom, Google Meet, Microsoft Teams, Slack, WhatsApp, FaceTime, Granola…), other apps fade to a level you choose, and come back when the call ends. Dictation apps like Hex, Superwhisper and Wispr Flow don't count as calls.
+- **Switch audio devices automatically.** Put your outputs and inputs in order once; when a device connects, or the one in use disconnects, Ducky picks the best one available, and undoes macOS jumping to a Bluetooth headset's microphone. Bluetooth headphones keep their full sound quality: Ducky uses your Mac's mic for dictation and AI apps, and the headset's mic only while you're on a call.
+- **Per-app volume control.** Every app that plays gets its own volume bar in its icon's colour, like a volume mixer for Mac. Works with any app, including ones you install later. Click the percentage to type an exact volume.
+- **Play one app on another device.** Keep a film on your headphones while music stays on the speakers: click the round button next to an app and pick where it plays. Ducky remembers it.
+- **No loud surprises when headphones disconnect.** If they run out of battery or get unplugged while something is playing, Ducky turns the speakers down before your music carries on out loud. You choose how low.
+- **Lower music during calls automatically (audio ducking).** As soon as any app uses the microphone (Zoom, Google Meet, Microsoft Teams, Slack, WhatsApp, FaceTime, Granola…), other apps fade to a level you choose, and come back when the call ends. Dictation apps like Hex, Superwhisper and Wispr Flow, and talking to Claude or ChatGPT, don't count as calls.
 - **Move calls off your speakers.** If a call starts on a monitor or speaker, Ducky offers to move it to your Mac's own speakers, and switches back afterwards. Headphones are left alone.
 - **See which app is playing where.** Each device lists the apps using it, and for Brave, Chrome, Edge and Arc, the browser tab that's playing or using the mic.
-- **Control your monitor's volume.** For displays macOS can't control over DisplayPort or HDMI, Ducky sets the monitor's own volume over the display cable (DDC/CI).
+- **Movie mode.** Turn it on in an app's "…" menu: it makes voices clearer and brings loud and quiet scenes closer together. Off by default, and never used on an app that's in a call.
+- **Scenes.** Save the output, its volume, and every app's volume and Movie mode under a name like Work or Film, then bring it all back with one click. Scenes also work in Apple's Shortcuts app, so a keyboard shortcut or an automation can switch them.
+- **Control your monitor's volume.** For displays macOS can't control over DisplayPort or HDMI, Ducky sets the monitor's own volume over the display cable (DDC/CI), from the menu or with your keyboard's volume and mute keys.
 - **Stay on these devices.** Lock your output and microphone; Ducky puts them back whenever macOS switches elsewhere.
 - **Updates itself.** New versions install automatically when you're not on a call, after Ducky checks they're signed by its developer. You can turn this off in Settings › General.
 
@@ -41,13 +45,13 @@ Ducky is signed with Developer ID and notarized by Apple, so it opens like any o
 ## Questions
 
 **How do I change the volume of one app on a Mac?**
-macOS only has one volume for everything. With Ducky, when two or more apps play on the same device, each gets its own slider in the menu bar, so you can keep a call at full volume and turn YouTube or Spotify down.
+macOS only has one volume for everything. With Ducky, every app that plays gets its own volume in the menu bar, so you can keep a call at full volume and turn YouTube or Spotify down.
 
 **How do I switch audio output on a Mac quickly?**
 Click Ducky in the menu bar and pick a device. You can also set a preferred order so Ducky switches by itself when headphones or a speaker connect.
 
 **How do I stop my Mac switching to the AirPods (or Bluetooth headset) microphone?**
-By default Ducky uses a headset's mic only while sound plays on that headset; move the sound to your speakers or monitor and the mic moves back to your Mac's. To keep the Mac's mic even with headphones, turn off "Mic follows the sound" in Settings › Auto-switch and put your Mac's microphone first, or lock your devices with the padlock. A Bluetooth headset's microphone forces the headset into a low-quality call mode, so keeping the Mac's mic also keeps your music sounding right.
+Ducky does this by default: it uses a Bluetooth headset's mic only while you're on a call with the sound on that headset, and your Mac's mic the rest of the time. To keep the Mac's mic during calls too, turn off "Mic follows the sound" in Settings › Auto-switch and put your Mac's microphone first, or lock your devices with the padlock. A Bluetooth headset's microphone forces the headset into a low-quality call mode, so keeping the Mac's mic also keeps your music sounding right.
 
 **Can music get quieter automatically when I'm on a Zoom, Meet or Teams call?**
 Yes. Ducky detects any app using the microphone, so it works with every calling app, including browser calls, and lowers the others to a level you choose.
@@ -70,8 +74,8 @@ Ducky asks only when you use a feature that needs it:
 
 | Permission | When | Why |
 | --- | --- | --- |
-| System Audio Recording | You first change an app's volume, or calls lower other apps | To pass that app's sound through Ducky at your level. Nothing is recorded or saved. |
-| Accessibility | You click "Show which tab…" | To read the browser's tab names (read-only). |
+| System Audio Recording | You first change an app's volume, play it on another device, turn on Movie mode, or calls lower other apps | To pass that app's sound through Ducky at your level. Nothing is recorded or saved. |
+| Accessibility | You click "Show which tab…", or allow it for the volume keys in Settings › Volume | To read the browser's tab names (read-only), and to see the volume keys while a monitor is your output. Ducky never sees what you type. |
 | Notifications | The first time Ducky offers to move a call | To ask without taking over your screen. |
 
 If Ducky quits, every app plays at full volume again immediately.

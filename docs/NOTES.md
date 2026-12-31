@@ -122,7 +122,7 @@ The BenQ PD2706QN answers DDC/CI: VCP 0x10 brightness (100/100), 0x62 volume (6/
 (2 = off; 1 = on, and volume reads 0 while muted). Volume set/mute work from
 `ducky ddc`. The popover slider uses this, so the PRD's tap-based BenQ volume isn't
 needed. Brightness/contrast (phase 4) is now a small addition on `DisplayAudio`.
-Still open: volume keys while the BenQ is the output (needs an event tap + Accessibility).
+Volume keys while the BenQ is the output: done Dec 24, 2026 (event tap + Accessibility).
 
 ## System-wide equalizer: cost measured (Nov 12, 2026)
 

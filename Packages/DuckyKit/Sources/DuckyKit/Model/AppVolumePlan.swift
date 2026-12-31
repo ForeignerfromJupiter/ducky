@@ -1,25 +1,32 @@
 /// One process tap the engine should run: an app's audio on one output device, at one gain.
 public struct TapSpec: Hashable, Sendable {
-    /// "<appKey>|<deviceUID>" — one tap per app per device keeps the app's routing intact.
+    /// "<appKey>|<deviceUID>": one tap per app and device, so an app playing on several keeps doing so.
     public var key: String { Self.key(appKey: appKey, deviceUID: deviceUID) }
     public static func key(appKey: String, deviceUID: String) -> String { "\(appKey)|\(deviceUID)" }
     public let appKey: String
+    /// Where the sound comes out.
     public let deviceUID: String
     /// The app's process objects playing on that device (sorted; several for browser helpers).
     public let processObjectIDs: [UInt32]
     /// Linear gain applied to the app's audio (0…1).
     public let gain: Float
+    /// Clearer voices, loud and quiet scenes closer together (`MovieMode`).
+    public let movieMode: Bool
+    /// The app itself plays on another device: Ducky silences it there and plays it on `deviceUID`.
+    public let isMoved: Bool
 
-    public init(appKey: String, deviceUID: String, processObjectIDs: [UInt32], gain: Float) {
+    public init(appKey: String, deviceUID: String, processObjectIDs: [UInt32], gain: Float, movieMode: Bool = false, isMoved: Bool = false) {
         self.appKey = appKey
         self.deviceUID = deviceUID
         self.processObjectIDs = processObjectIDs
         self.gain = gain
+        self.movieMode = movieMode
+        self.isMoved = isMoved
     }
 }
 
 /// Pure rules for per-app volume: which taps should exist for the current audio state.
-/// Apps at 100% and not muted get no tap at all, so they're never touched.
+/// Apps at 100%, not muted, not in Movie mode and without an output of their own get no tap at all, so they're never touched.
 public enum AppVolumePlan {
     /// UID prefix of the private aggregate devices the engine creates; never shown or tapped.
     public static let aggregateUIDPrefix = "com.ashik.audiorouter.tap."
@@ -35,7 +42,7 @@ public enum AppVolumePlan {
     /// The devices an app plays on right now (from its processes; the default output if none reported).
     public static func outputDevices(appKey: String, snapshot: AudioSnapshot) -> Set<String> {
         var devices = Set<String>()
-        for client in snapshot.clients where client.isPlaying && !client.isBackground && (client.appBundleID ?? client.appName) == appKey {
+        for client in snapshot.clients where client.isPlaying && !client.isBackground && client.appKey == appKey {
             if client.outputDeviceUIDs.isEmpty {
                 if let defaultUID = snapshot.defaultOutputUID { devices.insert(defaultUID) }
             } else {
@@ -70,29 +77,62 @@ public enum AppVolumePlan {
         settings.appDeviceVolumes[TapSpec.key(appKey: appKey, deviceUID: deviceUID)] ?? settings.appVolumes[appKey] ?? 1
     }
 
-    /// What the app actually plays at on that device: own volume × duck level when lowered.
-    public static func effectiveVolume(appKey: String, deviceUID: String, settings: AppSettings, call: CallState, snapshot: AudioSnapshot) -> Float {
+    /// What the app actually plays at on that device: its own volume, or while lowered for a call the level
+    /// the user picked during this call (`callLevels`, by `TapSpec.key`), else own volume × duck level.
+    public static func effectiveVolume(appKey: String, deviceUID: String, settings: AppSettings, call: CallState,
+                                       callLevels: [String: Float] = [:], snapshot: AudioSnapshot) -> Float {
         let own = ownVolume(appKey: appKey, deviceUID: deviceUID, settings: settings)
-        return isLowered(appKey: appKey, deviceUID: deviceUID, settings: settings, call: call, snapshot: snapshot) ? own * settings.duckLevel : own
+        guard isLowered(appKey: appKey, deviceUID: deviceUID, settings: settings, call: call, snapshot: snapshot) else { return own }
+        return callLevels[TapSpec.key(appKey: appKey, deviceUID: deviceUID)] ?? own * settings.duckLevel
     }
 
-    public static func specs(snapshot: AudioSnapshot, settings: AppSettings, call: CallState = .none) -> [TapSpec] {
+    /// The gain a new tap starts at, before it fades to `target`:
+    /// - replacing a running tap (the app's processes changed): carry on from that tap's level;
+    /// - an app already playing untouched (just turned down, or a call started): from full, a smooth fade;
+    /// - an app that just started playing: at its own volume, so it never starts loud;
+    /// - an app moving to or from an output of its own (`isMoving`): from silence, while it fades out on the other.
+    public static func startGain(target: Float, replacing level: Float?, wasPlaying: Bool, isMoving: Bool = false) -> Float {
+        level ?? (isMoving ? 0 : wasPlaying ? 1 : target)
+    }
+
+    /// `TapSpec.key` of every app and device with sound playing right now, tapped or not.
+    public static func playingKeys(snapshot: AudioSnapshot) -> Set<String> {
+        Set(playing(snapshot).keys)
+    }
+
+    private static func playing(_ snapshot: AudioSnapshot) -> [String: (appKey: String, deviceUID: String, ids: Set<UInt32>)] {
         var processes: [String: (appKey: String, deviceUID: String, ids: Set<UInt32>)] = [:]
         for client in snapshot.clients where client.isPlaying && !client.isBackground {
-            let appKey = client.appBundleID ?? client.appName
+            let appKey = client.appKey
             let devices = client.outputDeviceUIDs.isEmpty ? [snapshot.defaultOutputUID].compactMap { $0 } : client.outputDeviceUIDs
             for deviceUID in Set(devices) where !deviceUID.hasPrefix(aggregateUIDPrefix) {
                 let key = TapSpec.key(appKey: appKey, deviceUID: deviceUID)
                 processes[key, default: (appKey, deviceUID, [])].ids.insert(client.objectID)
             }
         }
-        return processes.values
+        return processes
+    }
+
+    /// The taps to run. `snapshot`: as macOS reports it; apps with an output of their own are moved here.
+    public static func specs(snapshot: AudioSnapshot, settings: AppSettings, call: CallState = .none, callLevels: [String: Float] = [:]) -> [TapSpec] {
+        let routes = AppRoutes.active(settings: settings, snapshot: snapshot)
+        let heard = AppRoutes.heard(snapshot, settings: settings)
+        let moved = Set(snapshot.clients.compactMap { client -> String? in
+            guard client.isPlaying, let uid = routes[client.appKey],
+                  AppRoutes.needsMoving(client, to: uid, defaultOutputUID: snapshot.defaultOutputUID) else { return nil }
+            return client.appKey
+        })
+        return playing(heard).values
             .compactMap { entry -> TapSpec? in
                 let muted = settings.mutedApps.contains(entry.appKey)
-                let volume = effectiveVolume(appKey: entry.appKey, deviceUID: entry.deviceUID, settings: settings, call: call, snapshot: snapshot)
-                guard muted || volume < 0.995 else { return nil } // untouched at 100%
+                let volume = effectiveVolume(appKey: entry.appKey, deviceUID: entry.deviceUID, settings: settings, call: call,
+                                             callLevels: callLevels, snapshot: heard)
+                // An app in a call is left alone: Movie mode is for watching, not talking.
+                let movieMode = settings.movieModeApps.contains(entry.appKey) && call.callApps[entry.appKey] == nil
+                let isMoved = moved.contains(entry.appKey)
+                guard muted || volume < 0.995 || movieMode || isMoved else { return nil } // untouched at 100%
                 return TapSpec(appKey: entry.appKey, deviceUID: entry.deviceUID, processObjectIDs: entry.ids.sorted(),
-                               gain: gain(volume: volume, muted: muted))
+                               gain: gain(volume: volume, muted: muted), movieMode: movieMode, isMoved: isMoved)
             }
             .sorted { $0.key < $1.key }
     }

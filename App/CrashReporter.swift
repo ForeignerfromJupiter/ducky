@@ -19,6 +19,14 @@ final class CrashReporter: NSObject, MXMetricManagerSubscriber {
 
     private(set) var pending: Pending?
 
+    #if DEBUG
+    /// Sample data for the menu.
+    func showPreview() {
+        pending = Pending(summary: CrashSummary(appVersion: "0.2.5", osVersion: "27.2", exception: "SAMPLE", termination: "", frames: []),
+                          fileURL: URL(fileURLWithPath: "/tmp/sample.ips"))
+    }
+    #endif
+
     private static let log = Logger(subsystem: "com.ashik.audiorouter", category: "crashes")
     private static let checkedThroughKey = "crashReportsCheckedThrough"
     private static let lastPromptKey = "lastCrashPromptDate"

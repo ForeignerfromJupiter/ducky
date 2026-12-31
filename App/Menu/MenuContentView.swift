@@ -2,113 +2,100 @@ import AppKit
 import DuckyKit
 import SwiftUI
 
-/// The menu bar popover. Each device in use is one card holding everything about it (volume,
-/// apps, tabs); other devices are slim one-line rows you click to switch to.
+/// The menu bar popover: where the sound goes, how loud, then a row for each app with its own volume and output.
 struct MenuContentView: View {
     let model: AppModel
-    @Environment(\.openSettings) private var openSettings
+    @State private var open: OpenPicker?
+    @State private var isNaming = false
+    @Environment(\.colorScheme) private var colorScheme
 
-    /// Above this many rows the device lists scroll instead of growing past the screen.
-    private let scrollThreshold = 12
+    /// More apps than this scroll instead of growing past the screen.
+    private let mostRows = 7
+
+    private var palette: MenuPalette { MenuPalette(isDark: colorScheme == .dark) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
-            if model.isLocked {
-                LockBanner(model: model).padding(.bottom, 6)
+            Notices(model: model)
+            OutputHeader(model: model, open: $open)
+            MainVolume(model: model).padding(.top, 12)
+            rows(model.playingApps).padding(.top, 16)
+            if !model.inputs.isEmpty {
+                Rectangle().fill(palette.well).frame(height: 1).padding(.vertical, 12)
+                MicrophoneRow(model: model, open: $open)
             }
-            if model.call.isActive {
-                CallBanner(model: model).padding(.bottom, 6)
-            }
-            if let crash = model.crashReporter.pending {
-                CrashBanner(pending: crash, reporter: model.crashReporter).padding(.bottom, 6)
-            }
-            if let version = model.updates.justUpdatedTo {
-                UpdatedBanner(version: version, updates: model.updates).padding(.bottom, 6)
-            } else if let update = model.updates.availableUpdate {
-                UpdateBanner(update: update, updates: model.updates).padding(.bottom, 6)
-            }
-            if let warning = model.silentOutputWarning {
-                SilentOutputBanner(name: warning.name, fallback: warning.fallback, model: model).padding(.bottom, 6)
-            }
-            if model.needsCapturePermission {
-                PermissionBanner(model: model).padding(.bottom, 6)
-            }
-            if let message = model.statusMessage {
-                Banner(text: message, symbol: "exclamationmark.triangle.fill", tint: .orange)
-                    .padding(.bottom, 4)
-            } else if let note = model.recentAutoSwitchMessage {
-                Banner(text: note, symbol: "arrow.triangle.swap", tint: .accentColor)
-                    .padding(.bottom, 4)
-            }
-
-            if model.outputs.count + model.inputs.count > scrollThreshold {
-                ScrollView { lists }
-                    .frame(height: 520)
-                    .scrollIndicators(.automatic)
-            } else {
-                lists
-            }
-
-            Divider().padding(.horizontal, 4).padding(.top, 10)
-            footer
+            if isNaming { SceneNameBox(model: model) { isNaming = false }.padding(.top, 10) }
+            BottomRow(model: model, isNaming: $isNaming).padding(.top, 8)
         }
-        .padding(10)
+        .padding(.horizontal, 16)
+        .padding(.top, 16)
+        .padding(.bottom, 11)
         .frame(width: 330)
+        .background { Rectangle().fill(palette.panel).ignoresSafeArea() }
+        .environment(\.menuPalette, palette)
         .onAppear { model.popoverDidAppear() }
-        .onDisappear { model.popoverDidDisappear() }
+        .background {
+            WindowVisibility { isVisible in
+                guard isVisible != model.popoverIsOpen else { return }
+                if isVisible { model.popoverDidAppear() } else { model.popoverDidDisappear() }
+            }
+        }
+        .onChange(of: model.popoverIsOpen) { _, isOpen in if !isOpen { open = nil } }
     }
 
-    private var lists: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            DeviceSection(title: "Output", direction: .output, entries: model.outputs, model: model)
-            DeviceSection(title: "Input", direction: .input, entries: model.inputs, model: model)
-                .padding(.top, 8)
+    // MARK: Apps
+
+    @ViewBuilder private func rows(_ apps: [PlayingApp]) -> some View {
+        let isLong = apps.count > mostRows
+        let list = VStack(spacing: 12) {
+            ForEach(apps) { AppRow(item: $0, scrolls: !isLong, model: model, open: $open) }
+        }
+        if apps.isEmpty {
+            Text("Nothing is playing")
+                .font(.system(size: 13))
+                .foregroundStyle(palette.soft)
+                .frame(height: 32)
+        } else if isLong {
+            // Room for the marks that reach past a row, and half a row to show there's more.
+            ScrollView { list.padding(4) }
+                .padding(-4)
+                .frame(height: CGFloat(mostRows) * 44 - 24)
+                .scrollIndicators(.automatic)
+        } else {
+            list
         }
     }
+}
 
-    private var header: some View {
-        HStack(spacing: 8) {
-            Text("Ducky")
-                .font(.system(size: 13, weight: .semibold))
-            Spacer()
-            Button(action: model.toggleLock) {
-                Image(systemName: model.isLocked ? "lock.fill" : "lock.open")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(model.isLocked ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(model.isLocked ? "Unlock devices" : "Stay on these devices: keep the current output and input")
-            .accessibilityLabel(model.isLocked ? "Unlock devices" : "Lock to current devices")
-            Text("Auto-switch")
-                .font(.system(size: 11))
-                .foregroundStyle(model.isLocked ? .tertiary : .secondary)
-            MiniSwitch(title: "Auto-switch", isOn: Binding(
-                get: { model.store.settings.autoSwitch },
-                set: { model.setAutoSwitch($0) }
-            ))
-            .disabled(model.isLocked)
-            .help(model.isLocked ? "Paused while devices are locked" : "Switch to your preferred device when one connects or the current one disconnects")
-        }
-        .padding(.horizontal, 4)
-        .padding(.bottom, 8)
-    }
+/// Says when the menu's window is shown or hidden. `onDisappear` can't be relied on: macOS
+/// often keeps the closed menu's window and only hides it.
+private struct WindowVisibility: NSViewRepresentable {
+    let changed: (Bool) -> Void
 
-    private var footer: some View {
-        HStack(spacing: 2) {
-            FooterButton(title: "Settings…", symbol: "gearshape") {
-                NSApp.activate()
-                openSettings()
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) { view.changed = changed }
+
+    final class Watcher: NSView {
+        var changed: ((Bool) -> Void)?
+        private var visibility: NSKeyValueObservation?
+
+        override func viewDidMoveToWindow() {
+            NotificationCenter.default.removeObserver(self)
+            visibility = nil
+            guard let window else { return }
+            // Hidden counts at once; shown counts when macOS says it's really on screen (not behind the lock screen).
+            visibility = window.observe(\.isVisible) { [weak self] window, _ in
+                MainActor.assumeIsolated { if !window.isVisible { self?.changed?(false) } }
             }
-            .keyboardShortcut(",", modifiers: .command)
-            Spacer()
-            FooterButton(title: "Quit", symbol: "power") {
-                NSApp.terminate(nil)
-            }
-            .keyboardShortcut("q", modifiers: .command)
+            NotificationCenter.default.addObserver(self, selector: #selector(occlusionChanged),
+                                                   name: NSWindow.didChangeOcclusionStateNotification, object: window)
         }
-        .padding(.top, 6)
+
+        @objc private func occlusionChanged() {
+            guard let window else { return }
+            changed?(window.isVisible && window.occlusionState.contains(.visible))
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }

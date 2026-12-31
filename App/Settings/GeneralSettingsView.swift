@@ -87,7 +87,7 @@ struct GeneralSettingsView: View {
                             .foregroundStyle(.secondary)
                         if let update = model.updates.availableUpdate {
                             if update.canInstall && model.updates.canUpdateInPlace {
-                                Button("Update Now") { model.updates.updateNow() }
+                                Button("Install and Relaunch") { model.updates.updateNow() }
                                     .disabled(model.updates.phase == .downloading || model.updates.phase == .installing)
                             } else {
                                 Button("Download") { model.updates.openDownloadPage() }

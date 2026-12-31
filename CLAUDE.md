@@ -9,10 +9,10 @@ from AudioRouterKit to DuckyKit on Nov 9. Kept on purpose: bundle ID `com.ashik.
 (macOS ties Accessibility, System Audio Recording, launch at login and the settings file to it),
 `~/Library/Application Support/AudioRouter/settings.json`, and the `com.ashik.audiorouter` log
 subsystem. Don't rename those without a migration plan.
-**Status (Dec 11, 2026):** shipped 0.2.4 publicly (0.2.1 crash reports; 0.2.2 DDC re-lookup, 17 ms taps; 0.2.3 self-update, mic follows the sound; 0.2.4 can't-play warning, dictation apps aren't calls). Done: switching,
-auto-switch, lock, apps per device, browser tab names, monitor volume over DDC, per-app volume
-(process taps), lowering other apps during calls, suggesting to move calls off speakers, update
-checks with self-install, crash reports, mic follows the sound. Next: Brave extension for per-tab volume; BenQ brightness/contrast (DDC).
+**Status (Dec 31, 2026):** shipped 0.2.5 publicly (0.2.1 crash reports; 0.2.2 DDC re-lookup, 17 ms taps; 0.2.3 self-update,
+mic follows the sound; 0.2.4 can't-play warning, dictation apps aren't calls; 0.2.5 new "Big number" menu, one app on another
+output, scenes, Movie mode, volume keys for DDC monitors, headset mic only for calls, lower the next output when headphones
+disconnect, typed volumes, taps fade out when removed). Next: Brave extension for per-tab volume; BenQ brightness/contrast (DDC).
 Human-facing docs: `ARCHITECTURE.md`, `CONTRIBUTING.md`. Keep them in step with this file.
 Ideas for later phases go in `docs/NOTES.md`, not in code.
 
@@ -66,9 +66,9 @@ build/DerivedData/Build/Products/Debug/ducky list|defaults|watch|apps|volume|ddc
   notarization is an `-exportArchive` with destination "upload" + `-exportNotarizedApp`. No
   passwords or API keys. Export options live in scripts/export/. Needs the Apple Developer
   Program License Agreement accepted (Apple returns "PLA Update available" otherwise).
-- The locally installed app (`scripts/install.sh`) stays Apple Development–signed: switching it
-  to Developer ID would change its code identity and make macOS ask for Accessibility and System
-  Audio Recording again.
+- /Applications on the maintainer's Mac holds the *released* (Developer ID) app since 0.2.5 (agreed Dec 25, 2026), so it updates
+  itself like everyone else's. Don't run `scripts/install.sh` there without asking: it installs an Apple Development build, which
+  changes the code identity and makes macOS ask for Accessibility and System Audio Recording again.
 - Settings: `~/Library/Application Support/AudioRouter/settings.json` (shared by app and CLI).
 
 ## Layout
@@ -81,11 +81,15 @@ App/AppIcon.icon            Icon Composer icon: one white line (a sound wave ris
                             drawn from scratch) on near-black; SVG in Assets/.
                             Resources file in project.yml; preview with ictool (see Build)
 App/                        SwiftUI app target — UI only, no Core Audio
-  AudioRouterApp.swift      MenuBarExtra + Settings scenes
+  DuckyApp.swift            MenuBarExtra + Settings scenes
   AppModel.swift            @MainActor @Observable glue: monitor + store + switcher; monitor updates, lock
   AppModel+Calls.swift      call switching, per-app volume and ducking (applyVolumes)
+  AppModel+VolumeKeys.swift volume keys → monitor volume; VolumeHUD.swift is the on-screen display
+  AppModel+Scenes.swift     save/use scenes; SceneIntents.swift is the Shortcuts action
   UpdateModel.swift         daily update check, download/verify/install, relaunch
-  Menu/                     popover: MenuContentView (layout), DeviceCards, AppRows, Banners, Controls
+  Menu/                     popover (see Conventions): MenuContentView (layout), OutputHeader (output buttons, call offer),
+                            MainVolume (big number), VolumeBars (bars + mouse/keys), AppRows, MicrophoneRow, DevicePicker
+                            (choice panel), SceneBar (bottom row), Banners (notices), MenuStyle (colours), Controls
   DeviceSymbol.swift        DeviceIcon → SF Symbol; MenuBarIcon (template asset, speaker.slash when muted)
   Assets.xcassets           MenuBarIcon: SVG template (20×16 pt, 1.35 pt stroke) matching the app icon
   Settings/                 Devices (icon/rename/hide), Auto-switch (priority lists), General
@@ -106,8 +110,16 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
                             coalesced writes
     Engine/                 ProcessTap, AppVolumeEngine (serial queue, diffed apply, debug stats
                             every 3 s), AudioCapturePermission (TCC preflight/request via dlsym)
+    Engine/MovieMode.swift  Movie mode's sound processing (runs in a tap's IO block)
+    Display/VolumeKeyTap.swift  event tap for media keys; Display/MacLid.swift lid state
+    AppRoutes.swift         pure: single apps on an output of their own
+    AppTint.swift           pure: an app's bar colour from its icon, readable on light and dark
+    MenuOutputs.swift       pure: which outputs get a round button, short names
+    HeadphonesGuard.swift   pure: when to lower the output after headphones disconnect
+    VolumeText.swift        pure: a typed percentage → level
+    VolumeKeys.swift        pure: decode volume keys, 16/64 steps
     CallDetector.swift      pure: call state from mic use, grace period
-    DictationApps.swift     pure: dictation apps (Hex, Superwhisper…) that don't count as calls by default
+    DictationApps.swift     pure: dictation apps and AI assistants (Hex, Claude, ChatGPT…) that don't count as calls by default
     Browser/                tab labels (BrowserTabParser), Accessibility reader, BrowserTabMonitor
     Model/                  AudioDevice, AudioSnapshot, OutputVolume, AudioClient/AppActivity,
                             TransportType, DeviceIcon,
@@ -130,20 +142,60 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
 - **Unsafe and private-API code stays in `CoreAudio/`, `Display/` and `Engine/`.** Everything
   else uses `AudioSystem` / `AudioObject` / `DisplayAudio` / `AppVolumeEngine` APIs.
 - **Per-app volume (Engine/):** one `ProcessTap` per (app, output device): `CATapDescription(processes:
-  deviceUID:stream: 0)` with `.mutedWhenTapped`, private aggregate on the same device, IO block
-  copies tap → output × gain (slewed ~350 ms, no locks/allocations); the aggregate asks for a 256-frame
+  deviceUID:stream: 0)` with `.muted`, private aggregate on the same device, IO block
+  copies tap → output × gain (slewed ~350 ms, no locks/allocations; `AppVolumePlan.startGain`: an app that
+  just started playing starts at its own volume, one already playing fades, a replaced tap carries on
+  from the old one, which stops only after the new one runs); the aggregate asks for a 256-frame
   buffer (17 ms extra delay instead of 28 ms at the default 512). Apps at 100% and unmuted get
   no tap. Taps are created ONLY when System Audio Recording is confirmed authorized — a tap
   without permission mutes the app and delivers silence. Ducky's own process and private
   aggregates (`AppVolumePlan.aggregateUIDPrefix`) are filtered out of every list.
+  A tap that's no longer needed fades to full over 350 ms before it's destroyed (`release`), unless its
+  app stopped playing; being wanted again mid-fade keeps it.
+- **Movie mode (Engine/MovieMode.swift, `movieModeApps`):** per app, from the film icon in AppRow; gives
+  the app a tap even at 100%, never while that app is in a call. Speech band lifted in the centre
+  (mid), rumble lowered, a volume rider (`curve`: quiet scenes up to +8 dB, loud ones down to −10 dB,
+  near-silence untouched), then a −1 dB limiter; no look-ahead. On/off fades via `mix`. Costs ~0.05% of
+  a core. Real-time code: no allocation or locks in `process`.
+- **Scenes (Model/AudioScene.swift, `scenes`, `lastSceneID`):** a saved setup: output + level, every known
+  app's volume/mute/Movie mode, and the mic only if it isn't the one the rules would pick
+  (`AutoSwitchEngine.holdMic` keeps it through the output change). Using one sets the output's volume
+  *before* switching to it, counts as a manual pick (moves the lock), leaves apps met since saving alone,
+  and names devices that aren't connected. "In use" ignores the output level. New `AudioScene` properties
+  must be optional. `UseSceneIntent` reaches the app through `AppModel.shared`.
 - **Calls on speakers (CallSwitching.swift):** `OutputKind` classifies outputs by icon (user's or
   automatic; Bluetooth with speaker-ish names → speaker): headphones / built-in speakers / speakers /
   other. If a call plays through `.speakers`, `CallSwitchPlan` targets the Mac's built-in speakers;
   headphones and input are never touched. `CallSwitchMode` off/suggest (default)/automatic.
   `CallSwitchCoordinator` (pure): call start, mid-call output change (re-offer / withdraw), Switch /
   Not now (not re-offered on the same output), restore after the call only if still Ducky's.
-  Suggestions: popover call banner + `CallNotifier` (notification with Switch/Not now). Menu bar
+  Suggestions: the target's button in the menu becomes "Move call" + `CallNotifier` (notification with Switch/Not now). Menu bar
   shows a dot during calls (MenuBarIconCall asset).
+  After a move the menu offers "Move back" (`moveBack`: not offered again on that output).
+- **The menu ("Big number", picked by Ashik on Dec 31, 2026, after rejecting the wavy "Woven" one):** one big number and bar for
+  everything on the output in use, then a row per app: its own bar (icon's colour), and a round button for where that app plays.
+  Rules from Ashik: no wavy or decorative lines, no modes (nothing on screen may change meaning when something else is
+  clicked), output buttons stay round and at the top, no call banner (the target's button becomes a small "Move call").
+  `OpenPicker` = the one open choice (`DevicePicker` panel, closes after a pick). Rows keep their order when an app moves.
+  Bars take the mouse in an AppKit view (`BarMouse`). A lowered app's bar shows its call level and a mark where it goes back
+  to; dragging it then counts for this call only (`callLevels`). Clicking an app's icon mutes it. "All apps" reads "Apps on
+  BenQ" while an app plays elsewhere.
+  Try it safely with `Ducky --sample-menu everyday|four|routed|call|many|quiet|notices --sample-do "icon@1;drag:178,145,250,145@2;shot:/tmp/a.png@3"`
+  (Debug; sample devices, sound untouched, scenes do nothing); `--export-readme-screenshots <dir> --all-states` draws every state.
+- **One app on another output (AppRoutes.swift, pure; `appOutputs`: app key → output UID):** a `TapSpec` with `isMoved`: a stereo
+  mixdown tap (`stereoMixdownOfProcesses`, follows the app on any device) played on the chosen output by a private aggregate; macOS
+  resamples. `AppRoutes.heard` is the snapshot as it's heard (moved apps on their chosen output): use it for the menu, volumes,
+  calls and output health, but the raw snapshot for `specs`, `active` and default-device logic. Paused apps are *held*: a
+  `.muted` tap in an aggregate that isn't running, so they don't blip on the old output and nothing keeps the Mac or a Bluetooth
+  device awake (a muted tap without an aggregate silences nothing). A disconnected choice is kept but unused; picking an output
+  for everything clears the choices equal to it. The microphone can't be chosen per app: macOS doesn't allow it.
+- **Taps mute with `.muted`, not `.mutedWhenTapped`:** the latter waits for the first IO cycle, and the app was heard at full
+  volume for a few ms each time a tap was replaced (measured).
+- **Headphones disconnect while playing (HeadphonesGuard.swift, pure; `lowerWhenHeadphonesDisconnect`, on by
+  default):** lowers (never raises) the output the sound lands on to `headphonesDisconnectLevel` (25%), before
+  auto-switch or the lock moves the sound there. Only if the headphones were the default output and playing
+  within 3 s; once per output, 3 s window; not after a manual pick. Shows the volume HUD.
+- **No boost past 100%** (decided with Ashik, Dec 31, 2026): risk to ears and speakers, and distortion.
 - **Lock (`DeviceLock`):** puts the locked output/input back whenever connected; pauses
   auto-switch and call switching; picking a device in Ducky moves the lock.
 - **Crashes (App/CrashReporter.swift, App/CrashRelauncher.swift, Crash/CrashReport.swift):** on launch
@@ -158,19 +210,19 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
   Debug-only `--debug-crash-after <s>` crashes on purpose; `ducky crash-report [file]` shows what
   would be sent.
 - **Updates (Updates/, App/UpdateModel.swift):** daily GET of the public repo's latest release,
-  version compare via `AppVersion`; popover banner + Settings › General. Self-update needs the
+  retried after 5 min, 15 min, then hourly when it fails (`UpdateSchedule`); version compare via `AppVersion`; popover banner + Settings › General. Self-update needs the
   release assets `Ducky-<v>.zip` + `.zip.sha256` on github.com: `UpdateInstaller` downloads into
   a staging folder on the app's volume, checks the SHA-256, unzips with `ditto`, and requires a
   Developer ID signature from the *running copy's own team* + same bundle ID + expected version,
   then swaps the bundle (`replaceItemAt`) and a `/bin/sh` helper reopens it after a clean quit
   (`updatedFromVersion` default → "Ducky updated to X" banner). Automatic installs
   (`installUpdatesAutomatically`, default on) wait until no call, no call suggestion and popover
-  closed. Only Developer ID copies update in place: ad-hoc builds can't verify, and replacing the
+  closed; the "Install and Relaunch" button does it right away. Only Developer ID copies update in place: ad-hoc builds can't verify, and replacing the
   maintainer's Apple Development install would cost its TCC permissions, so those open the page.
   Test from Debug: `--debug-update-from <old version>` (copy the app somewhere writable, quit the
   installed Ducky first); `ducky update <old version>` downloads + verifies without installing.
 - **Calls and ducking:** `CallDetector` (pure): any non-background app using the mic = call,
-  minus dictation tools (`DictationApps`: known bundle IDs, or "whisper"/"dictat…" in the name) and
+  minus dictation tools and AI assistants (`DictationApps`: known bundle IDs, or "whisper"/"dictat…" in the name) and
   the user's "Starts a call" choices (`callTriggerExclusions`/`callTriggerInclusions`, which win;
   `AppSettings.triggersCall`), held for `callEndGraceSeconds`. `AppVolumePlan.specs` lowers
   every other playing app to own volume × `duckLevel` unless in `neverLowerApps`. A call app on
@@ -202,6 +254,10 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
   nothing plays there: each probe of a stuck device makes coreaudiod hold a PreventUserIdleSystemSleep
   assertion for ~10 s (and lists Ducky as "playing" on it), so constant rechecks would keep the Mac awake. Silent default output → popover banner (with "Use <next by priority>") + one notification.
   `ducky check-outputs` probes every output.
+- **Volume keys (`volumeKeysControlDisplay`, on by default):** `VolumeKeyTap` (needs Accessibility) runs only
+  while the output is a DDC monitor (`outputVolumeIsDisplay`) and swallows volume/mute keys, passing
+  everything else on. The first press after 5 s re-reads the monitor (its own buttons don't notify).
+  Levels are whole percents on the monitor, so stepping has a tolerance (`VolumeKeyPress.level`).
 - **Monitor volume:** when the active output has no macOS volume and is a display, the slider
   uses DDC (`AppModel.outputVolumeIsDisplay`); re-read on popover open (monitor buttons don't notify).
 - **Listener blocks** must be stored as `AudioObjectPropertyListenerBlock` so the same block object
@@ -223,6 +279,10 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
   sound on a headset → that headset's mic (same device, or the `:input` half of a `:output` UID);
   anywhere else → the top non-Bluetooth mic in the Input list. A manual mic pick stays until the
   output changes. Off → the input follows only its own priority list, as before.
+  **Headset mic only for calls** (`headsetMicOnlyForCalls`, on by default): a *Bluetooth* headset's mic is
+  chosen only while a call is on (`MicContext.isOnCall`; dictation/AI apps aren't calls) or when no other
+  mic works (lid closed → the built-in mic hears nothing, `MacLid`). `AutoSwitchEngine.micAfterChange`
+  moves the mic at call start/end, only if the current mic is the one the rules had picked.
 - **Priority lists** (`AppSettings.outputPriority/inputPriority`) hold every known device UID
   including hidden and disconnected ones; `DevicePriority.normalize` inserts new devices by
   `defaultRank` without reordering existing ones. Settings shows the list without hidden
@@ -237,6 +297,10 @@ Packages/DuckyKit/          local Swift package with all logic, shared by app, C
 
 ## Gotchas
 
+- **`onDisappear` isn't reliable for the menu**: macOS often only hides the window. `WindowVisibility` (MenuContentView) tells the
+  model instead; anything that depends on the menu being closed goes through `popoverIsOpen`.
+- **No repeating animations in the popover** (`symbolEffect(… .repeating)`, `repeatForever`): the closed popover's
+  window is only hidden, so they keep redrawing. A "playing" badge measured ~9% CPU while hidden.
 - Opening Settings from the popover calls `NSApp.activate()` first (accessory apps otherwise open
   it behind other windows).
 - Launch at login registers whichever app copy is running — test it from `/Applications`

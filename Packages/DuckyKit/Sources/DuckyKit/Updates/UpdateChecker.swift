@@ -48,6 +48,19 @@ public struct AvailableUpdate: Equatable, Sendable {
     public var canInstall: Bool { downloadURL != nil && checksumURL != nil }
 }
 
+/// When to look for updates again: once a day, or sooner after a failed check (no network yet, GitHub down).
+public enum UpdateSchedule {
+    /// Wait before the next check, after `failures` failed checks in a row.
+    public static func delay(afterFailures failures: Int) -> Duration {
+        switch failures {
+        case ...0: .seconds(24 * 60 * 60)
+        case 1: .seconds(5 * 60)
+        case 2: .seconds(15 * 60)
+        default: .seconds(60 * 60)
+        }
+    }
+}
+
 /// Asks the public GitHub repo for its latest release. Sends no data about the user or Mac: a
 /// plain, unauthenticated request for public release information.
 public enum UpdateChecker {
@@ -72,7 +85,8 @@ public enum UpdateChecker {
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Ducky/\(current)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        // Not "up to date": GitHub didn't answer (rate limit, outage, a Wi-Fi login page).
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
         return try evaluate(data, current: current)
     }
 

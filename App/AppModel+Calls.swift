@@ -21,16 +21,29 @@ extension AppModel {
         perform(callActions: [action])
     }
 
+    /// "Move back" after a call moved: returns to the output it was on.
+    func moveCallBack() {
+        guard let action = callSwitch.moveBack(snapshot: monitor.snapshot) else { return }
+        perform(callActions: [action])
+    }
+
+    /// The call's sound is still where Ducky moved it, and there's an output to go back to.
+    var callWasMoved: Bool { switchedForCall != nil && previousCallOutput != nil }
+
+    /// The name of the output "Move back" returns to.
+    var previousCallOutput: String? { deviceName(callSwitch.previousOutput(snapshot: monitor.snapshot)) }
+
     func perform(callActions actions: [CallSwitchCoordinator.Action]) {
         for action in actions {
             Self.callLog.info("call action: \(String(describing: action), privacy: .public) (call: \(self.call.summary, privacy: .public))")
             switch action {
             case .suggest(let target):
                 callSuggestion = target
+                guard !isPreview else { continue }
                 notifier.postSuggestion(callApps: call.summary, devices: describe(target))
             case .switchTo(let target):
                 callSuggestion = nil
-                notifier.removeSuggestion()
+                if !isPreview { notifier.removeSuggestion() }
                 switchedForCall = target
                 switchDevices(target)
             case .restore(let target):
@@ -38,7 +51,7 @@ extension AppModel {
                 switchDevices(target)
             case .clearSuggestion:
                 callSuggestion = nil
-                notifier.removeSuggestion()
+                if !isPreview { notifier.removeSuggestion() }
             }
         }
         if !call.isActive { switchedForCall = nil }
@@ -69,11 +82,29 @@ extension AppModel {
     func isAppMuted(_ appKey: String) -> Bool { store.settings.mutedApps.contains(appKey) }
     /// Being lowered right now on this device because of a call.
     func isAppLowered(_ appKey: String, deviceUID: String) -> Bool {
-        AppVolumePlan.isLowered(appKey: appKey, deviceUID: deviceUID, settings: store.settings, call: call, snapshot: monitor.snapshot)
+        AppVolumePlan.isLowered(appKey: appKey, deviceUID: deviceUID, settings: store.settings, call: call, snapshot: heard)
+    }
+
+    /// What the app plays at on this device right now: lowered during a call, else its own volume.
+    func shownAppVolume(_ appKey: String, on deviceUID: String) -> Float {
+        AppVolumePlan.effectiveVolume(appKey: appKey, deviceUID: deviceUID, settings: store.settings, call: call,
+                                      callLevels: callLevels, snapshot: heard)
+    }
+
+    /// From the menu. While an app is lowered for a call, its new level counts for this call only; its own
+    /// volume comes back afterwards. `ownDevice`: set when the app plays on several devices.
+    func setShownAppVolume(_ volume: Float, appKey: String, on deviceUID: String, ownDevice: String?) {
+        guard isAppLowered(appKey, deviceUID: deviceUID) else {
+            setAppVolume(volume, appKey: appKey, deviceUID: ownDevice)
+            return
+        }
+        callLevels[TapSpec.key(appKey: appKey, deviceUID: deviceUID)] = min(max(volume, 0), 1)
+        if volume > 0.01, isAppMuted(appKey) { store.setAppMuted(false, appKey: appKey) }
+        ensureCapturePermissionThenApply()
     }
 
     var needsCapturePermission: Bool {
-        captureStatus != .authorized && (!store.settings.appVolumes.isEmpty || !store.settings.mutedApps.isEmpty || call.isActive && store.settings.lowerOthersDuringCalls)
+        captureStatus != .authorized && (!store.settings.appVolumes.isEmpty || !store.settings.mutedApps.isEmpty || !store.settings.movieModeApps.isEmpty || !store.settings.appOutputs.isEmpty || call.isActive && store.settings.lowerOthersDuringCalls)
     }
 
     func setAppVolume(_ volume: Float, appKey: String, deviceUID: String? = nil) {
@@ -98,6 +129,35 @@ extension AppModel {
         ensureCapturePermissionThenApply()
     }
 
+    // MARK: One app on another output
+
+    /// What's playing, as it's heard: apps with an output of their own are on that one.
+    var heard: AudioSnapshot {
+        captureStatus == .authorized ? AppRoutes.heard(monitor.snapshot, settings: store.settings) : monitor.snapshot
+    }
+
+    /// Plays one app on `uid` and leaves the rest where they are.
+    func setAppOutput(_ uid: String, appKey: String) {
+        store.setAppOutput(AppRoutes.choice(uid, appKey: appKey, snapshot: monitor.snapshot), appKey: appKey)
+        // The user has just said where the call goes.
+        if callSuggestion != nil, callHasOwnOutput { dismissCallSwitch() }
+        ensureCapturePermissionThenApply()
+    }
+
+    /// The user sent the app in the call to an output, so there's nothing to offer.
+    var callHasOwnOutput: Bool {
+        guard call.isActive, captureStatus == .authorized else { return false }
+        let routes = AppRoutes.active(settings: store.settings, snapshot: monitor.snapshot)
+        return !call.callApps.isEmpty && call.callApps.keys.allSatisfy { routes[$0] != nil }
+    }
+
+    func isMovieModeOn(_ appKey: String) -> Bool { store.settings.movieModeApps.contains(appKey) }
+
+    func toggleMovieMode(_ appKey: String) {
+        store.setMovieMode(!isMovieModeOn(appKey), appKey: appKey)
+        ensureCapturePermissionThenApply()
+    }
+
     func setLowerOthersDuringCalls(_ on: Bool) {
         store.setLowerOthersDuringCalls(on)
         ensureCapturePermissionThenApply()
@@ -110,6 +170,7 @@ extension AppModel {
 
     /// Asks for the permission the first time it's needed; taps start once it's granted.
     func ensureCapturePermissionThenApply() {
+        guard !isPreview else { return }
         captureStatus = AudioCapturePermission.status
         if captureStatus == .authorized {
             applyVolumes()
@@ -149,6 +210,7 @@ extension AppModel {
     /// Taps run ONLY with the permission confirmed: a tap without it would mute the app and
     /// deliver silence, turning "quieter" into "silent".
     func applyVolumes(force: Bool = false) {
+        guard !isPreview else { return }
         let evaluation = callDetector.evaluate(snapshot: monitor.snapshot, settings: store.settings, now: Date())
         let wasOnCall = call.isActive
         if evaluation.state != call { call = evaluation.state }
@@ -156,18 +218,32 @@ extension AppModel {
             Self.callLog.info("call \(self.call.isActive ? "started" : "ended", privacy: .public): \(self.call.summary, privacy: .public); output \(self.monitor.snapshot.defaultOutputUID ?? "none", privacy: .public)")
         }
         if !wasOnCall && call.isActive {
-            perform(callActions: callSwitch.callStarted(snapshot: monitor.snapshot, settings: store.settings))
+            if !callHasOwnOutput { perform(callActions: callSwitch.callStarted(snapshot: monitor.snapshot, settings: store.settings)) }
         } else if wasOnCall && !call.isActive {
             perform(callActions: callSwitch.callEnded(snapshot: monitor.snapshot))
         }
+        if !call.isActive, !callLevels.isEmpty { callLevels = [:] }
         scheduleCallRecheck(at: evaluation.recheckAt)
+        if wasOnCall != call.isActive { updateMicContext() }
 
-        let specs = captureStatus == .authorized ? AppVolumePlan.specs(snapshot: monitor.snapshot, settings: store.settings, call: call) : []
-        guard force || specs != appliedSpecs else { return }
+        let playingNow = AppVolumePlan.playingKeys(snapshot: heard)
+        let alreadyPlaying = lastPlayingKeys ?? playingNow
+        lastPlayingKeys = playingNow
+        let specs = captureStatus == .authorized ? AppVolumePlan.specs(snapshot: monitor.snapshot, settings: store.settings, call: call, callLevels: callLevels) : []
+        let routes = captureStatus == .authorized ? AppRoutes.active(settings: store.settings, snapshot: monitor.snapshot) : [:]
+        guard force || specs != appliedSpecs || routes != appliedRoutes else { return }
         appliedSpecs = specs
-        AppVolumeEngine.shared.apply(specs) { [weak self] failures in
+        appliedRoutes = routes
+        AppVolumeEngine.shared.apply(specs, alreadyPlaying: alreadyPlaying, playing: playingNow, routes: routes) { [weak self] failures in
             guard let self, let (appKey, message) = failures.first else { return }
             let name = self.store.settings.knownApps[appKey] ?? appKey
+            if let uid = routes[appKey], specs.contains(where: { $0.appKey == appKey && $0.isMoved }) {
+                // It plays where everything else does after all: say so, and show it that way.
+                self.store.setAppOutput(nil, appKey: appKey)
+                self.applyVolumes()
+                self.actionError = "Couldn't play \(name) on \(self.deviceName(uid) ?? uid): \(message)"
+                return
+            }
             self.actionError = "Couldn't change \(name)'s volume: \(message)"
         }
     }

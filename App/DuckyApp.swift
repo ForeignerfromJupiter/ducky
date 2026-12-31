@@ -23,6 +23,11 @@ struct DuckyApp: App {
     static func makeModel() -> AppModel {
         #if DEBUG
         if ReadmeScreenshots.requestedDirectory != nil { return ReadmeScreenshots.makeModel() }
+        if let name = ReadmeScreenshots.sampleMenu {
+            let model = ReadmeScreenshots.sample(name)
+            ReadmeScreenshots.runSampleSteps(on: model)
+            return model
+        }
         #endif
         ensureSingleInstance()
         return AppModel()
@@ -30,7 +35,7 @@ struct DuckyApp: App {
 
     init() {
         #if DEBUG
-        let isScreenshotRun = ReadmeScreenshots.requestedDirectory != nil
+        let isScreenshotRun = ReadmeScreenshots.requestedDirectory != nil || ReadmeScreenshots.sampleMenu != nil
         #else
         let isScreenshotRun = false
         #endif

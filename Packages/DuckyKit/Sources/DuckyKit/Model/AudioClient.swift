@@ -45,6 +45,16 @@ public struct AudioClient: Identifiable, Hashable, Sendable {
         self.outputDeviceUIDs = outputDeviceUIDs
         self.inputDeviceUIDs = inputDeviceUIDs
     }
+
+    /// What Ducky calls the app in its settings: its bundle ID, or its name when it has none.
+    public var appKey: String { appBundleID ?? appName }
+
+    /// The same app heard on another output.
+    public func playing(on outputUID: String) -> AudioClient {
+        AudioClient(objectID: objectID, pid: pid, bundleID: bundleID, appBundleID: appBundleID, appName: appName, appPath: appPath,
+                    isPlaying: isPlaying, isRecording: isRecording, isBackground: isBackground,
+                    outputDeviceUIDs: [outputUID], inputDeviceUIDs: inputDeviceUIDs)
+    }
 }
 
 /// One app's activity on a device, merged across its processes (e.g. several browser helpers).

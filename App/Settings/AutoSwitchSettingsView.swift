@@ -36,6 +36,21 @@ struct AutoSwitchSettingsView: View {
             .toggleStyle(.switch)
             .disabled(!model.store.settings.autoSwitch)
 
+            Toggle(isOn: Binding(
+                get: { model.store.settings.headsetMicOnlyForCalls },
+                set: { model.setHeadsetMicOnlyForCalls($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Use a Bluetooth headset's mic only for calls")
+                    Text("Bluetooth headphones drop to call quality while their mic is in use. Dictation and AI apps use your Mac's mic instead, so music keeps its full quality; the headset's mic takes over when a call starts.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .disabled(!model.store.settings.autoSwitch || !model.store.settings.micFollowsOutput)
+
             HStack(alignment: .top, spacing: 12) {
                 PriorityList(title: "Output", direction: .output, model: model)
                 PriorityList(title: "Input", direction: .input, model: model)

@@ -4,7 +4,7 @@ import Foundation
 import Observation
 import os
 
-/// Checks GitHub for a newer Ducky (shortly after launch, then once a day) and, where this copy
+/// Checks GitHub for a newer Ducky (shortly after launch, then once a day; sooner after a failed check) and, where this copy
 /// can update itself, downloads, verifies and installs it, then reopens Ducky.
 ///
 /// Automatic installs wait for a quiet moment (no call, popover closed). A copy that can't
@@ -61,8 +61,21 @@ final class UpdateModel {
     }()
     #endif
 
+    #if DEBUG
+    /// Sample data for the menu: an update that could be installed. Nothing is downloaded.
+    @ObservationIgnored private var isShowingPreview = false
+    func showPreview(version: String) {
+        let page = URL(string: "https://github.com/ForeignerfromJupiter/ducky/releases")!
+        availableUpdate = AvailableUpdate(version: version, pageURL: page, downloadURL: page, checksumURL: page)
+        isShowingPreview = true
+    }
+    #endif
+
     /// Whether this copy can install updates itself; otherwise updates open the download page.
     var canUpdateInPlace: Bool {
+        #if DEBUG
+        if isShowingPreview { return true }
+        #endif
         guard identity.teamID != nil, UpdateInstaller.canReplace(Bundle.main.bundleURL) else { return false }
         #if DEBUG
         if Self.debugPretendVersion != nil { return true }
@@ -83,19 +96,22 @@ final class UpdateModel {
             if Self.debugPretendVersion != nil { delay = .seconds(3) }
             #endif
             try? await Task.sleep(for: delay)
+            var failures = 0
             while !Task.isCancelled {
                 guard let self else { return }
                 if isEnabled() {
-                    await self.check()
+                    failures = await self.check() ? 0 : failures + 1
                     await self.installWhenQuiet(installAutomatically: installAutomatically, isQuiet: isQuiet)
                 }
-                try? await Task.sleep(for: .seconds(24 * 60 * 60))
+                try? await Task.sleep(for: UpdateSchedule.delay(afterFailures: failures))
             }
         }
     }
 
-    func check() async {
-        guard phase != .downloading, phase != .installing else { return }
+    /// Returns false when GitHub couldn't be asked.
+    @discardableResult
+    func check() async -> Bool {
+        guard phase != .downloading, phase != .installing else { return true }
         do {
             let found = try await UpdateChecker.check(current: currentVersion)
             if found?.version != availableUpdate?.version, let old = prepared {
@@ -107,8 +123,11 @@ final class UpdateModel {
             let time = Date().formatted(date: .omitted, time: .shortened)
             status = found.map { "Ducky \($0.version) is available." }
                 ?? "Ducky \(currentVersion) is up to date (checked \(time))."
+            return true
         } catch {
-            status = "Couldn't check for updates. Try again later."
+            log.info("update check failed: \(error.localizedDescription, privacy: .public)")
+            status = "Couldn't check for updates. Ducky will try again soon."
+            return false
         }
     }
 
@@ -125,7 +144,7 @@ final class UpdateModel {
         }
     }
 
-    /// "Update" button: download if needed, then install and reopen right away.
+    /// "Install and Relaunch" button: download if needed, then install and reopen right away.
     func updateNow() {
         guard let update = availableUpdate else { return }
         guard update.canInstall, canUpdateInPlace else {

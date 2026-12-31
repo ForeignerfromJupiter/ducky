@@ -11,6 +11,9 @@ struct SettingsView: View {
             Tab("Volume", systemImage: "slider.horizontal.3") {
                 VolumeSettingsView(model: model)
             }
+            Tab("Scenes", systemImage: "rectangle.stack") {
+                ScenesSettingsView(model: model)
+            }
             Tab("Auto-switch", systemImage: "arrow.triangle.swap") {
                 AutoSwitchSettingsView(model: model)
             }

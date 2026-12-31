@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import DuckyKit
 
-private func settings(recording devices: [AudioDevice], autoSwitch: Bool = true, micFollowsOutput: Bool = true) -> AppSettings {
-    var settings = AppSettings(autoSwitch: autoSwitch, micFollowsOutput: micFollowsOutput)
+private func settings(recording devices: [AudioDevice], autoSwitch: Bool = true, micFollowsOutput: Bool = true, headsetMicOnlyForCalls: Bool = false) -> AppSettings {
+    var settings = AppSettings(autoSwitch: autoSwitch, micFollowsOutput: micFollowsOutput, headsetMicOnlyForCalls: headsetMicOnlyForCalls)
     for device in devices { settings.devices[device.uid] = DeviceRecord(device: device) }
     DevicePriority.normalize(&settings)
     return settings
@@ -346,5 +346,96 @@ struct OutputHealthTests {
         let snap = Fixtures.snapshot(devices: [Fixtures.benq, Fixtures.speakers, Fixtures.mic], output: Fixtures.benq)
         #expect(OutputHealth.fallback(excluding: [Fixtures.benq.uid], snapshot: snap, settings: s)?.uid == Fixtures.speakers.uid)
         #expect(OutputHealth.fallback(excluding: [], snapshot: snap, settings: s)?.uid == Fixtures.benq.uid)
+    }
+}
+
+@Suite("Headset mic only for calls")
+struct HeadsetMicForCallsTests {
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    let devices = [Fixtures.benq, Fixtures.speakers, Fixtures.mic, Fixtures.sony, Fixtures.sonyMic]
+    let idle = MicContext(), onCall = MicContext(isOnCall: true)
+    let s = settings(recording: Fixtures.all, headsetMicOnlyForCalls: true)
+
+    func mic(_ output: AudioDevice, _ context: MicContext, devices: [AudioDevice]? = nil, _ settings: AppSettings? = nil) -> String? {
+        DevicePriority.micForOutput(output.uid, snapshot: Fixtures.snapshot(devices: devices ?? self.devices), settings: settings ?? s, context: context)?.uid
+    }
+
+    @Test func soundOnTheHeadsetKeepsTheMacMicUntilACall() {
+        #expect(AppSettings().headsetMicOnlyForCalls)
+        #expect(mic(Fixtures.sony, idle) == Fixtures.mic.uid)
+        #expect(mic(Fixtures.sony, onCall) == Fixtures.sonyMic.uid)
+        #expect(mic(Fixtures.benq, onCall) == Fixtures.mic.uid)
+        // One-device Bluetooth headsets too.
+        #expect(mic(Fixtures.combinedHeadset, idle, devices: [Fixtures.mic, Fixtures.combinedHeadset]) == Fixtures.mic.uid)
+    }
+
+    @Test func aWiredHeadsetsMicIsAlwaysFine() {
+        let usb = AudioDevice(uid: "USB-HEADSET", objectID: 130, name: "USB Headset", transport: .usb, inputChannels: 1, outputChannels: 2)
+        #expect(mic(usb, idle, devices: [Fixtures.mic, usb]) == usb.uid)
+    }
+
+    @Test func theHeadsetMicIsUsedWhenNothingElseWorks() {
+        #expect(mic(Fixtures.sony, idle, devices: [Fixtures.sony, Fixtures.sonyMic]) == Fixtures.sonyMic.uid)
+        // Lid closed: the Mac's mic is listed but hears nothing.
+        #expect(mic(Fixtures.sony, MicContext(lidClosed: true)) == Fixtures.sonyMic.uid)
+        let usbMic = AudioDevice(uid: "USB-MIC", objectID: 120, name: "Desk Mic", transport: .usb, inputChannels: 1)
+        #expect(mic(Fixtures.sony, MicContext(lidClosed: true), devices: devices + [usbMic]) == usbMic.uid)
+    }
+
+    @Test func connectingTheHeadsetUndoesMacOSTakingItsMic() {
+        var engine = AutoSwitchEngine()
+        let before = Fixtures.snapshot(devices: [Fixtures.benq, Fixtures.speakers, Fixtures.mic])
+        let after = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: before, new: after, settings: s, mic: idle, now: t0) == [.input: Fixtures.mic.uid])
+    }
+
+    @Test func aCallTakesTheHeadsetMicAndGivesItBack() {
+        var engine = AutoSwitchEngine()
+        let playing = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.mic)
+        #expect(engine.micAfterChange(from: idle, to: onCall, snapshot: playing, settings: s) == Fixtures.sonyMic.uid)
+        let calling = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.sonyMic)
+        #expect(engine.micAfterChange(from: onCall, to: idle, snapshot: calling, settings: s) == Fixtures.mic.uid)
+        // Sound on the monitor: nothing to move.
+        let monitor = Fixtures.snapshot(devices: devices, output: Fixtures.benq, input: Fixtures.mic)
+        #expect(engine.micAfterChange(from: idle, to: onCall, snapshot: monitor, settings: s) == nil)
+    }
+
+    @Test func aMicPickedByHandIsLeftAlone() {
+        var engine = AutoSwitchEngine()
+        let usbMic = AudioDevice(uid: "USB-MIC", objectID: 120, name: "Desk Mic", transport: .usb, inputChannels: 1)
+        var s = s
+        s.inputPriority = [Fixtures.mic.uid, usbMic.uid, Fixtures.sonyMic.uid]
+        let picked = Fixtures.snapshot(devices: devices + [usbMic], output: Fixtures.sony, input: usbMic)
+        #expect(engine.micAfterChange(from: idle, to: onCall, snapshot: picked, settings: s) == nil)
+        #expect(engine.micAfterChange(from: onCall, to: idle, snapshot: picked, settings: s) == nil)
+    }
+
+    @Test func aHeadsetMicPickedByHandStaysAfterTheCall() {
+        var engine = AutoSwitchEngine()
+        let picked = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.sonyMic)
+        #expect(engine.micAfterChange(from: idle, to: onCall, snapshot: picked, settings: s) == nil)
+        #expect(engine.micAfterChange(from: onCall, to: idle, snapshot: picked, settings: s) == nil)
+    }
+
+    @Test func aHeadsetThatConnectsDuringACallIsLeftAfterIt() {
+        // macOS had already taken its mic, so Ducky agreed without switching anything.
+        var engine = AutoSwitchEngine()
+        let before = Fixtures.snapshot(devices: [Fixtures.benq, Fixtures.speakers, Fixtures.mic])
+        let calling = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.sonyMic)
+        #expect(engine.evaluate(old: before, new: calling, settings: s, mic: onCall, now: t0).isEmpty)
+        #expect(engine.micAfterChange(from: onCall, to: idle, snapshot: calling, settings: s) == Fixtures.mic.uid)
+    }
+
+    @Test func lockedOrTurnedOffChangesNothing() {
+        var engine = AutoSwitchEngine()
+        let playing = Fixtures.snapshot(devices: devices, output: Fixtures.sony, input: Fixtures.mic)
+        var locked = s, off = s, noFollow = s
+        locked.lockDevices = true
+        off.headsetMicOnlyForCalls = false
+        noFollow.micFollowsOutput = false
+        for settings in [locked, off, noFollow] {
+            #expect(engine.micAfterChange(from: idle, to: onCall, snapshot: playing, settings: settings) == nil)
+        }
+        #expect(mic(Fixtures.sony, idle, off) == Fixtures.sonyMic.uid)
     }
 }

@@ -61,6 +61,51 @@ struct VolumeSettingsView: View {
             }
 
             Section {
+                Toggle("Lower the next output if something is playing", isOn: Binding(
+                    get: { model.store.settings.lowerWhenHeadphonesDisconnect },
+                    set: { model.store.setLowerWhenHeadphonesDisconnect($0) }
+                ))
+                if model.store.settings.lowerWhenHeadphonesDisconnect {
+                    LabeledContent("Lower it to") {
+                        HStack {
+                            Slider(value: Binding(
+                                get: { Double(model.store.settings.headphonesDisconnectLevel) },
+                                set: { model.store.setHeadphonesDisconnectLevel(Float($0)) }
+                            ), in: 0...1, step: 0.05)
+                            .frame(width: 200)
+                            Text("\(Int((model.store.settings.headphonesDisconnectLevel * 100).rounded()))%")
+                                .monospacedDigit()
+                                .frame(width: 40, alignment: .trailing)
+                        }
+                    }
+                }
+            } header: {
+                Text("When headphones disconnect")
+            } footer: {
+                Text("Keeps your music from carrying on loudly through the speakers when headphones run out of battery or are unplugged. Ducky only ever turns the volume down here, and leaves it alone if you pick the output yourself.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Volume keys change the monitor's volume", isOn: Binding(
+                    get: { model.store.settings.volumeKeysControlDisplay },
+                    set: { model.setVolumeKeysControlDisplay($0) }
+                ))
+                if !model.browserTabs.isTrusted {
+                    LabeledContent("Accessibility") {
+                        Button("Allow…") { model.requestAccessibility() }
+                    }
+                }
+            } header: {
+                Text("Monitor")
+            } footer: {
+                Text("When sound plays through a monitor macOS can't control, the keyboard's volume and mute keys set the monitor's own volume. Hold Shift and Option for smaller steps. Needs Accessibility; Ducky only sees the volume keys, never what you type.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 if apps.isEmpty {
                     Text("Apps appear here once they play sound or use the mic.")
                         .foregroundStyle(.secondary)
@@ -94,7 +139,15 @@ struct VolumeSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { model.refreshCapturePermission() }
+        .onAppear { refreshPermissions() }
+        // Permissions may have changed in System Settings while we're open.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refreshPermissions() }
+    }
+
+    private func refreshPermissions() {
+        model.refreshCapturePermission()
+        model.browserTabs.refreshTrust()
+        model.updateVolumeKeys()
     }
 
     private var apps: [(key: String, name: String)] {

@@ -70,6 +70,8 @@ public final class SettingsStore {
             settings.appVolumes[appKey] = nil
             settings.appDeviceVolumes = settings.appDeviceVolumes.filter { !$0.key.hasPrefix(appKey + "|") }
             settings.mutedApps.remove(appKey)
+            settings.movieModeApps.remove(appKey)
+            settings.appOutputs[appKey] = nil
             settings.callTriggerExclusions.remove(appKey)
             settings.callTriggerInclusions.remove(appKey)
             settings.neverLowerApps.remove(appKey)
@@ -102,6 +104,65 @@ public final class SettingsStore {
     public func setAppMuted(_ muted: Bool, appKey: String) {
         update { settings in
             if muted { settings.mutedApps.insert(appKey) } else { settings.mutedApps.remove(appKey) }
+        }
+    }
+
+    /// The output an app plays on instead of the Mac's; nil: the same as everything else.
+    public func setAppOutput(_ uid: String?, appKey: String) {
+        update { settings in settings.appOutputs[appKey] = uid }
+    }
+
+    /// Everything now plays on `uid`, so apps sent there have nothing special about them any more.
+    public func clearAppOutputs(to uid: String) {
+        guard settings.appOutputs.values.contains(uid) else { return }
+        update { settings in settings.appOutputs = settings.appOutputs.filter { $0.value != uid } }
+    }
+
+    public func setMovieMode(_ on: Bool, appKey: String) {
+        update { settings in
+            if on { settings.movieModeApps.insert(appKey) } else { settings.movieModeApps.remove(appKey) }
+        }
+    }
+
+    /// Adds the scene, or gives its setup to the one that already has that name. Returns its id. The saved
+    /// setup is the one in use, so it becomes the last scene used.
+    @discardableResult
+    public func saveScene(_ scene: AudioScene) -> UUID {
+        var id = scene.id
+        update { settings in
+            if let index = settings.scenes.firstIndex(where: { $0.name.localizedCaseInsensitiveCompare(scene.name) == .orderedSame }) {
+                settings.scenes[index].takeSetup(from: scene)
+                id = settings.scenes[index].id
+            } else {
+                settings.scenes.append(scene)
+            }
+            settings.lastSceneID = id
+        }
+        return id
+    }
+
+    public func setLastScene(_ id: UUID) { update { $0.lastSceneID = id } }
+
+    public func updateScene(_ id: UUID, _ change: (inout AudioScene) -> Void) {
+        update { settings in
+            guard let index = settings.scenes.firstIndex(where: { $0.id == id }) else { return }
+            change(&settings.scenes[index])
+        }
+    }
+
+    public func deleteScene(_ id: UUID) {
+        update { settings in
+            settings.scenes.removeAll { $0.id == id }
+            if settings.lastSceneID == id { settings.lastSceneID = nil }
+        }
+    }
+
+    public func moveScenes(fromOffsets: IndexSet, toOffset: Int) {
+        update { settings in
+            let moved = fromOffsets.map { settings.scenes[$0] }
+            let target = toOffset - fromOffsets.count { $0 < toOffset }
+            settings.scenes = settings.scenes.enumerated().filter { !fromOffsets.contains($0.offset) }.map(\.element)
+            settings.scenes.insert(contentsOf: moved, at: target)
         }
     }
 
@@ -162,6 +223,11 @@ public final class SettingsStore {
     public func setMicFollowsOutput(_ value: Bool) {
         update { $0.micFollowsOutput = value }
     }
+
+    public func setHeadsetMicOnlyForCalls(_ value: Bool) { update { $0.headsetMicOnlyForCalls = value } }
+    public func setVolumeKeysControlDisplay(_ value: Bool) { update { $0.volumeKeysControlDisplay = value } }
+    public func setLowerWhenHeadphonesDisconnect(_ value: Bool) { update { $0.lowerWhenHeadphonesDisconnect = value } }
+    public func setHeadphonesDisconnectLevel(_ value: Float) { update { $0.headphonesDisconnectLevel = min(max(value, 0), 1) } }
 
     /// Applies a drag in the Settings list (which hides hidden devices) to the stored list.
     public func movePriority(_ direction: DeviceDirection, visible: [String], fromOffsets: IndexSet, toOffset: Int) {

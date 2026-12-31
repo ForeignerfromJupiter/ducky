@@ -1,3 +1,5 @@
+import Foundation
+
 /// What we remember about a device, keyed by its UID in `AppSettings.devices`.
 /// Records are kept after a device disconnects so its settings survive reconnects.
 public struct DeviceRecord: Codable, Equatable, Sendable {
@@ -89,6 +91,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
     /// With auto-switch on, the mic follows the output: a headset's own mic while sound plays on
     /// that headset, otherwise the highest mic in the input list that isn't a Bluetooth headset's.
     public var micFollowsOutput: Bool
+    /// With `micFollowsOutput`: use a Bluetooth headset's mic only while a call is on, because using it
+    /// drops the headset to call quality. Dictation and AI apps get the Mac's mic instead.
+    public var headsetMicOnlyForCalls: Bool
+    /// The keyboard's volume keys set the monitor's own volume while it's an output macOS can't control.
+    public var volumeKeysControlDisplay: Bool
+    /// Headphones disconnected while playing: lower the output the sound moves to, to at most
+    /// `headphonesDisconnectLevel` (0…1). Never raises it.
+    public var lowerWhenHeadphonesDisconnect: Bool
+    public var headphonesDisconnectLevel: Float
     /// Output device UIDs, most preferred first. Includes disconnected and hidden devices.
     public var outputPriority: [String]
     /// Input device UIDs, most preferred first. Includes disconnected and hidden devices.
@@ -102,6 +113,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var appDeviceVolumes: [String: Float]
     /// Apps muted from the popover, by bundle ID (their volume is kept for unmuting).
     public var mutedApps: Set<String>
+    /// Apps with Movie mode on (clearer voices, loud and quiet parts closer), by bundle ID.
+    public var movieModeApps: Set<String>
+    /// The output an app plays on instead of the Mac's, by bundle ID: a device UID, kept while it's disconnected.
+    public var appOutputs: [String: String]
+    /// Saved setups, in the order shown, and the last one used.
+    public var scenes: [AudioScene]
+    public var lastSceneID: UUID?
     /// Lower other apps while any app is using the mic (a call, a meeting, a recording).
     public var lowerOthersDuringCalls: Bool
     /// What other apps are lowered to during a call, as a fraction of their own volume.
@@ -135,12 +153,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
         alertSoundsFollowOutput: Bool = true,
         autoSwitch: Bool = true,
         micFollowsOutput: Bool = true,
+        headsetMicOnlyForCalls: Bool = true,
+        volumeKeysControlDisplay: Bool = true,
+        lowerWhenHeadphonesDisconnect: Bool = true,
+        headphonesDisconnectLevel: Float = 0.25,
         outputPriority: [String] = [],
         inputPriority: [String] = [],
         showBrowserTabs: Bool = true,
         appVolumes: [String: Float] = [:],
         appDeviceVolumes: [String: Float] = [:],
         mutedApps: Set<String> = [],
+        movieModeApps: Set<String> = [],
+        appOutputs: [String: String] = [:],
+        scenes: [AudioScene] = [],
+        lastSceneID: UUID? = nil,
         lowerOthersDuringCalls: Bool = true,
         duckLevel: Float = 0.3,
         callEndGraceSeconds: Double = 5,
@@ -160,12 +186,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.alertSoundsFollowOutput = alertSoundsFollowOutput
         self.autoSwitch = autoSwitch
         self.micFollowsOutput = micFollowsOutput
+        self.headsetMicOnlyForCalls = headsetMicOnlyForCalls
+        self.volumeKeysControlDisplay = volumeKeysControlDisplay
+        self.lowerWhenHeadphonesDisconnect = lowerWhenHeadphonesDisconnect
+        self.headphonesDisconnectLevel = headphonesDisconnectLevel
         self.outputPriority = outputPriority
         self.inputPriority = inputPriority
         self.showBrowserTabs = showBrowserTabs
         self.appVolumes = appVolumes
         self.appDeviceVolumes = appDeviceVolumes
         self.mutedApps = mutedApps
+        self.movieModeApps = movieModeApps
+        self.appOutputs = appOutputs
+        self.scenes = scenes
+        self.lastSceneID = lastSceneID
         self.lowerOthersDuringCalls = lowerOthersDuringCalls
         self.duckLevel = duckLevel
         self.callEndGraceSeconds = callEndGraceSeconds
@@ -209,7 +243,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case version, devices, alertSoundsFollowOutput, autoSwitch, outputPriority, inputPriority, showBrowserTabs, appVolumes, appDeviceVolumes, mutedApps
         case lowerOthersDuringCalls, duckLevel, callEndGraceSeconds, callTriggerExclusions, neverLowerApps, knownApps
         case checkForUpdates, installUpdatesAutomatically, callSwitchMode, lockDevices, lockedOutputUID, lockedInputUID
-        case micFollowsOutput, callTriggerInclusions
+        case micFollowsOutput, callTriggerInclusions, headsetMicOnlyForCalls, volumeKeysControlDisplay, movieModeApps, appOutputs
+        case scenes, lastSceneID, lowerWhenHeadphonesDisconnect, headphonesDisconnectLevel
     }
 
     public init(from decoder: any Decoder) throws {
@@ -219,12 +254,20 @@ public struct AppSettings: Codable, Equatable, Sendable {
         alertSoundsFollowOutput = try c.decodeIfPresent(Bool.self, forKey: .alertSoundsFollowOutput) ?? true
         autoSwitch = try c.decodeIfPresent(Bool.self, forKey: .autoSwitch) ?? true
         micFollowsOutput = try c.decodeIfPresent(Bool.self, forKey: .micFollowsOutput) ?? true
+        headsetMicOnlyForCalls = try c.decodeIfPresent(Bool.self, forKey: .headsetMicOnlyForCalls) ?? true
+        volumeKeysControlDisplay = try c.decodeIfPresent(Bool.self, forKey: .volumeKeysControlDisplay) ?? true
+        lowerWhenHeadphonesDisconnect = try c.decodeIfPresent(Bool.self, forKey: .lowerWhenHeadphonesDisconnect) ?? true
+        headphonesDisconnectLevel = try c.decodeIfPresent(Float.self, forKey: .headphonesDisconnectLevel) ?? 0.25
         outputPriority = try c.decodeIfPresent([String].self, forKey: .outputPriority) ?? []
         inputPriority = try c.decodeIfPresent([String].self, forKey: .inputPriority) ?? []
         showBrowserTabs = try c.decodeIfPresent(Bool.self, forKey: .showBrowserTabs) ?? true
         appVolumes = try c.decodeIfPresent([String: Float].self, forKey: .appVolumes) ?? [:]
         appDeviceVolumes = try c.decodeIfPresent([String: Float].self, forKey: .appDeviceVolumes) ?? [:]
         mutedApps = try c.decodeIfPresent(Set<String>.self, forKey: .mutedApps) ?? []
+        movieModeApps = try c.decodeIfPresent(Set<String>.self, forKey: .movieModeApps) ?? []
+        appOutputs = try c.decodeIfPresent([String: String].self, forKey: .appOutputs) ?? [:]
+        scenes = try c.decodeIfPresent([AudioScene].self, forKey: .scenes) ?? []
+        lastSceneID = try c.decodeIfPresent(UUID.self, forKey: .lastSceneID)
         lowerOthersDuringCalls = try c.decodeIfPresent(Bool.self, forKey: .lowerOthersDuringCalls) ?? true
         duckLevel = try c.decodeIfPresent(Float.self, forKey: .duckLevel) ?? 0.3
         callEndGraceSeconds = try c.decodeIfPresent(Double.self, forKey: .callEndGraceSeconds) ?? 5

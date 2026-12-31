@@ -50,6 +50,26 @@ struct AppVolumePlanTests {
         #expect(AppVolumePlan.specs(snapshot: snapshot([background, recorder, ownAggregate]), settings: settings).isEmpty)
     }
 
+    @Test func newTapsStartWithoutALoudMoment() {
+        // Just pressed play: at its own volume from the first sample, also when muted.
+        #expect(AppVolumePlan.startGain(target: 0.1, replacing: nil, wasPlaying: false) == 0.1)
+        #expect(AppVolumePlan.startGain(target: 0, replacing: nil, wasPlaying: false) == 0)
+        // Turned down while playing, or a call started: fade from full.
+        #expect(AppVolumePlan.startGain(target: 0.1, replacing: nil, wasPlaying: true) == 1)
+        // The browser added a process: carry on from the old tap, even halfway through a fade.
+        #expect(AppVolumePlan.startGain(target: 0.1, replacing: 0.4, wasPlaying: true) == 0.4)
+        #expect(AppVolumePlan.startGain(target: 0, replacing: 0, wasPlaying: true) == 0)
+    }
+
+    @Test func playingKeysCoverUntouchedAppsPerDevice() {
+        let paused = AudioClient(objectID: 90, pid: 900, appBundleID: "com.example", appName: "Example", isRecording: true)
+        #expect(AppVolumePlan.playingKeys(snapshot: snapshot([music, braveA, braveB, paused])) == [
+            TapSpec.key(appKey: "com.apple.Music", deviceUID: benq),
+            TapSpec.key(appKey: "com.brave.Browser", deviceUID: benq),
+            TapSpec.key(appKey: "com.brave.Browser", deviceUID: speakers),
+        ])
+    }
+
     @Test func gainCurveIsSquaredAndClamped() {
         #expect(AppVolumePlan.gain(volume: 1, muted: false) == 1)
         #expect(AppVolumePlan.gain(volume: 0.5, muted: false) == 0.25)
@@ -111,6 +131,17 @@ struct DuckingTests {
         #expect(state.callApps == ["net.whatsapp.WhatsApp": "WhatsApp"])
     }
 
+    @Test func talkingToAnAssistantIsntACall() {
+        var detector = CallDetector()
+        let claude = AudioClient(objectID: 95, pid: 905, appBundleID: "com.anthropic.claudefordesktop", appName: "Claude", isPlaying: true,
+                                 isRecording: true, outputDeviceUIDs: [Fixtures.benq.uid], inputDeviceUIDs: [Fixtures.mic.uid])
+        #expect(!detector.evaluate(snapshot: snapshot([music, claude]), settings: AppSettings(), now: t0).state.isActive)
+        #expect(!AppSettings().triggersCall(appKey: "com.openai.chat", name: "ChatGPT"))
+        // Someone who wants it back can tick "Starts a call".
+        let optedIn = AppSettings(callTriggerInclusions: ["com.anthropic.claudefordesktop"])
+        #expect(detector.evaluate(snapshot: snapshot([music, claude]), settings: optedIn, now: t0).state.isActive)
+    }
+
     @Test func userChoiceWinsOverTheDictationDefault() {
         let settings = AppSettings(callTriggerExclusions: ["net.whatsapp.WhatsApp"], callTriggerInclusions: ["anomaly.hex"])
         #expect(settings.triggersCall(appKey: "anomaly.hex", name: "Hex"))
@@ -150,6 +181,17 @@ struct DuckingTests {
         #expect(specs.map(\.appKey) == ["com.apple.Music"])
         let expected = AppVolumePlan.gain(volume: 0.8 * 0.3, muted: false)
         #expect(abs(specs[0].gain - expected) < 0.0001)
+    }
+
+    @Test func aLevelPickedDuringACallCountsForThatCallOnly() {
+        let settings = AppSettings(appVolumes: ["com.apple.Music": 0.8], duckLevel: 0.3)
+        let call = CallState(callApps: ["net.whatsapp.WhatsApp": "WhatsApp"])
+        let playing = snapshot([music, whatsapp])
+        let levels = Dictionary(uniqueKeysWithValues: AppVolumePlan.playingKeys(snapshot: playing).map { ($0, Float(0.6)) })
+        let during = AppVolumePlan.specs(snapshot: playing, settings: settings, call: call, callLevels: levels)
+        #expect(during.map(\.gain) == [AppVolumePlan.gain(volume: 0.6, muted: false)])
+        let after = AppVolumePlan.specs(snapshot: playing, settings: settings, callLevels: levels)
+        #expect(after.map(\.gain) == [AppVolumePlan.gain(volume: 0.8, muted: false)])
     }
 
     @Test func neverLowerAndDuckingOffAreRespected() {

@@ -30,6 +30,7 @@ Packages/DuckyKit  ─  pure logic (unit tested)   +   hardware edges (verified 
    - `DeviceLock`: which devices to put back while locked;
    - `CallDetector`: is a call on (any app using the mic), with a grace period;
    - `CallSwitchCoordinator`: whether to offer moving a call off speakers, and restoring after;
+   - `HeadphonesGuard`: when to lower the next output because headphones disconnected while playing;
    - `AppVolumePlan`: which apps need a volume tap and at what gain (own volume × call ducking).
 4. **Side effects happen at the edges.** `DeviceSwitcher` and `VolumeControl` set defaults and
    volume by device UID; `AppVolumeEngine` creates or updates process taps; `DisplayAudio` talks
@@ -48,12 +49,14 @@ Packages/DuckyKit  ─  pure logic (unit tested)   +   hardware edges (verified 
   for DDC, the TCC permission check) live only in `CoreAudio/`, `Engine/` and `Display/`.
 - **Per-app volume uses process taps** (`CATapDescription`, macOS 14.2+): an app's sound is
   muted at the source, copied into a private aggregate device on the same output, and played
-  back × gain. Apps at 100% get no tap. Taps are only created once the System Audio Recording
+  back × gain, plus Movie mode's processing if it's on. Apps at 100% without Movie mode get no tap. An app sent to
+  another output is tapped the same way and played there instead (`AppRoutes`). Taps are only created once the System Audio Recording
   permission is confirmed, because a tap without it delivers silence.
 - **Auto-switch only acts right after a connect or disconnect** (a 3-second window). Outside it,
   whatever the user picked stays, so the app never fights the user. One exception, on by
-  default: when the output changes, the mic follows it (the headset's own mic on a headset,
-  otherwise the top non-headset mic in the Input list).
+  default: when the output changes, or a call starts or ends, the mic follows (a Bluetooth
+  headset's own mic only during calls on that headset, since using it drops the headset to call
+  quality; otherwise the top non-headset mic in the Input list).
 - **Settings are one JSON file** (`~/Library/Application Support/AudioRouter/settings.json`)
   shared by app and CLI, written atomically, decoded tolerantly so older and newer versions can
   read each other's files.
@@ -62,13 +65,15 @@ Packages/DuckyKit  ─  pure logic (unit tested)   +   hardware edges (verified 
 
 | Area | Files |
 | --- | --- |
-| Popover UI | `App/Menu/` (MenuContentView, DeviceCards, AppRows, Banners, Controls) |
+| Popover UI | `App/Menu/` (MenuContentView, OutputHeader, MainVolume, VolumeBars, AppRows, MicrophoneRow, DevicePicker, SceneBar, Banners, MenuStyle, Controls) |
 | Settings window | `App/Settings/` |
 | App state and actions | `App/AppModel.swift` (devices, monitor updates), `App/AppModel+Calls.swift` (calls, per-app volume) |
 | Crash reports, update checks | `App/CrashReporter.swift`, `App/CrashRelauncher.swift`, `App/UpdateModel.swift`, `DuckyKit/Crash`, `DuckyKit/Updates` |
 | Core Audio access | `DuckyKit/CoreAudio/` (`AudioSystem` is the safe public API) |
 | Per-app volume engine | `DuckyKit/Engine/` |
 | Monitor volume over DDC | `DuckyKit/Display/DisplayAudio.swift` |
+| Volume keys for monitors | `DuckyKit/Display/VolumeKeyTap.swift`, `App/AppModel+VolumeKeys.swift`, `App/VolumeHUD.swift` |
+| Scenes (saved setups) | `DuckyKit/Model/AudioScene.swift`, `App/AppModel+Scenes.swift`, `App/Menu/SceneBar.swift`, `App/SceneIntents.swift` (Shortcuts) |
 | Browser tab names | `DuckyKit/Browser/` (Accessibility, read-only) |
 | Pure rules | `DeviceCatalog`, `DevicePriority`, `AutoSwitchEngine`, `CallDetector`, `CallSwitching`, `Model/AppVolumePlan` |
 

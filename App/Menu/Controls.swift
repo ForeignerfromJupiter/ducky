@@ -1,114 +1,108 @@
 import DuckyKit
 import SwiftUI
 
-/// Volume slider for the active output. Keeps its own value while dragging so hardware
-/// notifications don't make the knob jump.
-struct VolumeRow: View {
-    let volume: OutputVolume?
-    /// The slider drives the monitor's own volume over DDC.
-    let isDisplay: Bool
-    let setLevel: (Float) -> Void
-    let toggleMute: () -> Void
-    @State private var dragValue: Double?
+/// A volume's percentage. Click it to type an exact one: Return or clicking elsewhere sets it, Escape
+/// keeps the old one.
+struct VolumePercent: View {
+    let level: Double
+    let isMuted: Bool
+    /// What the volume belongs to, for VoiceOver.
+    let name: String
+    /// The menu's big number: digits alone, also while muted.
+    var isBig = false
+    @Binding var isEditing: Bool
+    let set: (Float) -> Void
+    @State private var text = ""
+    @State private var isHovering = false
+    @FocusState private var isFocused: Bool
+    @Environment(\.menuPalette) private var palette
+
+    private var percent: String { "\(Int((level * 100).rounded()))" }
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let level = volume?.level {
-                Button(action: toggleMute) {
-                    Image(systemName: speakerSymbol(level: level))
-                        .font(.system(size: 12))
-                        .frame(width: 18)
-                        .foregroundStyle(.secondary)
+        Group {
+            if isEditing {
+                TextField("", text: $text)
+                    .textFieldStyle(.plain)
+                    .multilineTextAlignment(isBig ? .leading : .trailing)
+                    .frame(width: isBig ? 124 : 44)
+                    .focused($isFocused)
+                    .onAppear {
+                        text = percent
+                        isFocused = true
+                    }
+                    .onSubmit(commit)
+                    .onExitCommand { isEditing = false }
+                    .onChange(of: isFocused) { _, focused in if !focused { commit() } }
+                    .accessibilityLabel("\(name) volume in percent")
+            } else {
+                Button { isEditing = true } label: {
+                    Text(isBig ? tight(percent) : AttributedString(isMuted ? "Muted" : "\(percent)%"))
+                        .frame(minWidth: isBig ? 0 : 36, minHeight: isBig ? 64 : 17, maxHeight: isBig ? 64 : 17, alignment: isBig ? .leading : .trailing)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(volume?.canMute != true)
-                .help(volume?.isMuted == true ? "Unmute" : "Mute")
-
-                Slider(
-                    value: Binding(
-                        get: { dragValue ?? Double(volume?.isMuted == true ? 0 : level) },
-                        set: { dragValue = $0; setLevel(Float($0)) }
-                    ),
-                    in: 0...1,
-                    onEditingChanged: { editing in if !editing { dragValue = nil } }
-                )
-                .controlSize(.small)
-                .help(isDisplay ? "Sets the monitor's own volume (over the display cable)" : "Output volume")
-
-                Text(volume?.isMuted == true ? "Muted" : "\(Int(((dragValue ?? Double(level)) * 100).rounded()))%")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .frame(width: 38, alignment: .trailing)
-            } else {
-                Image(systemName: "speaker.slash")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .frame(width: 18)
-                Text("No volume control from macOS — use the device's buttons")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Spacer(minLength: 0)
+                .help("Click to type a volume")
+                .accessibilityLabel("\(name) volume")
+                .accessibilityValue(isMuted ? "Muted" : "\(percent)%")
+                .accessibilityHint("Type an exact volume")
             }
         }
-    }
-
-    private func speakerSymbol(level: Float) -> String {
-        if volume?.isMuted == true || level == 0 { return "speaker.slash.fill" }
-        if level < 0.34 { return "speaker.wave.1.fill" }
-        if level < 0.67 { return "speaker.wave.2.fill" }
-        return "speaker.wave.3.fill"
-    }
-}
-
-/// The popover's small on/off switch. README renders can't make the app frontmost, and macOS
-/// greys out switches in an inactive app, so renders draw a same-size replica in the active colour.
-struct MiniSwitch: View {
-    let title: String
-    @Binding var isOn: Bool
-    @Environment(\.isReadmeRender) private var isReadmeRender
-
-    var body: some View {
-        if isReadmeRender {
-            Capsule()
-                .fill(isOn ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary))
-                .frame(width: 26, height: 15)
-                .overlay(alignment: isOn ? .trailing : .leading) {
-                    Circle().fill(.white).padding(1.5).shadow(color: .black.opacity(0.15), radius: 0.5, y: 0.5)
-                }
-        } else {
-            Toggle(title, isOn: $isOn)
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.mini)
+        .font(.system(size: isBig ? 68 : 13, weight: .semibold).monospacedDigit())
+        .foregroundStyle(isBig && isMuted ? palette.soft : palette.ink)
+        .background {
+            RoundedRectangle(cornerRadius: isBig ? 12 : 6, style: .continuous)
+                .fill(isHovering || isEditing ? palette.hover : .clear)
+                .padding(.horizontal, -4)
+                .padding(.vertical, isBig ? 0 : -2)
         }
-    }
-}
-
-extension EnvironmentValues {
-    /// True while drawing README screenshots (debug builds only set it).
-    @Entry var isReadmeRender = false
-}
-
-struct FooterButton: View {
-    let title: String
-    let symbol: String
-    let action: () -> Void
-    @State private var isHovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(.system(size: 12))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isHovering ? AnyShapeStyle(.quaternary.opacity(0.6)) : AnyShapeStyle(.clear))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
         .onHover { isHovering = $0 }
+        .fixedSize()
+        .frame(height: isBig ? 64 : 17)
+    }
+
+    /// Large digits set closer. Not after the last one: that would cut its edge off.
+    private func tight(_ digits: String) -> AttributedString {
+        var most = AttributedString(digits.dropLast())
+        most.kern = -3.5
+        return most + AttributedString(digits.suffix(1))
+    }
+
+    private func commit() {
+        guard isEditing else { return }
+        isEditing = false
+        // Unchanged, or not a number: leave the volume as it was.
+        guard text != percent, let level = VolumeText.level(from: text) else { return }
+        set(level)
+    }
+}
+
+/// A small icon button that only shows under the pointer, but is always there for the keyboard and VoiceOver.
+struct HoverSlot<Content: View>: View {
+    let isShown: Bool
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(width: 24, height: 24)
+            .opacity(isShown ? 1 : 0)
+            .frame(width: isShown ? 24 : 0, alignment: .trailing)
+            .allowsHitTesting(isShown)
+    }
+}
+
+struct AppIcon: View {
+    let path: String?
+
+    var body: some View {
+        if let path {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+                .resizable()
+                .interpolation(.high)
+        } else {
+            Image(systemName: "app.dashed")
+                .resizable()
+                .foregroundStyle(.secondary)
+        }
     }
 }

@@ -133,3 +133,12 @@ struct SettingsEntryTests {
         #expect(entries[2].displayName == "Airdopes")
     }
 }
+
+@Suite("Automatic icons")
+struct AutomaticIconTests {
+    @Test(arguments: [("WH-1000XM6", DeviceIcon.headphones), ("AirPods Pro", .earbuds), ("AirPods Max", .headphones), ("OnePlus Buds 3", .earbuds),
+                      ("Airdopes 141", .earbuds), ("Mivi Fort Sonic 100", .speaker), ("JBL Flip 6", .speaker), ("", .headphones)])
+    func bluetoothByName(name: String, icon: DeviceIcon) {
+        #expect(DeviceIcon.automatic(uid: "AA", transport: .bluetooth, direction: .output, name: name) == icon)
+    }
+}

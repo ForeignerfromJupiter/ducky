@@ -3,7 +3,8 @@ import os
 
 /// Runs the process taps that make per-app volume work. `apply` takes the full set of taps that
 /// should exist (from AppVolumePlan) and diffs: unchanged taps just get the new gain (fades in the
-/// IO block), changed ones are rebuilt, unneeded ones are destroyed (which un-mutes the app).
+/// IO block), changed ones are rebuilt, unneeded ones fade back to full and are then destroyed (which
+/// un-mutes the app).
 /// All HAL work happens on one serial queue, off the main thread.
 public final class AppVolumeEngine: @unchecked Sendable {
     public static let shared = AppVolumeEngine()
@@ -19,37 +20,74 @@ public final class AppVolumeEngine: @unchecked Sendable {
     private static let log = Logger(subsystem: "com.ashik.audiorouter", category: "app-volume")
     private let queue = DispatchQueue(label: "com.ashik.audiorouter.app-volume", qos: .userInitiated)
     private var taps: [String: ProcessTap] = [:] // queue only
+    /// Taps no longer needed whose app still plays: fading back to full before they're removed. Queue only.
+    private var releasing: [String: UUID] = [:]
+    /// Paused apps with an output of their own, kept silent where they'd play by themselves, by app key. Queue only.
+    private var holds: [String: ProcessTap] = [:]
     private var statsTimer: DispatchSourceTimer?   // queue only
 
     private init() {}
 
-    /// Makes the running taps match `specs`. Calls `completion` on the main actor with any
-    /// failures, keyed by app.
-    public func apply(_ specs: [TapSpec], completion: (@MainActor @Sendable ([String: String]) -> Void)? = nil) {
+    /// Makes the running taps match `specs`. `alreadyPlaying`: keys of apps that were playing before
+    /// this change, so their volume fades instead of jumping; others start at their own volume.
+    /// `playing`: keys of apps playing now; their tap fades back up before it's removed.
+    /// `routes`: the output of each app that has its own (`AppRoutes.active`), also while the app is paused.
+    /// Calls `completion` on the main actor with any failures, keyed by app.
+    public func apply(_ specs: [TapSpec], alreadyPlaying: Set<String>, playing: Set<String>, routes: [String: String] = [:],
+                      completion: (@MainActor @Sendable ([String: String]) -> Void)? = nil) {
         queue.async {
             var failures: [String: String] = [:]
             let wanted = Dictionary(specs.map { ($0.key, $0) }, uniquingKeysWith: { first, _ in first })
+            let playingApps = Self.apps(playing)
+            let movingApps = Set(specs.filter(\.isMoved).map(\.appKey))
             for (key, tap) in self.taps where wanted[key] == nil {
-                tap.destroy()
-                self.taps[key] = nil
-                Self.log.info("stopped tap \(key, privacy: .public)")
+                let appKey = tap.spec.appKey
+                if tap.spec.isMoved || movingApps.contains(appKey) {
+                    if playingApps.contains(appKey), (try? AudioSystem.deviceID(forUID: tap.spec.deviceUID)) ?? nil != nil {
+                        // The app's sound goes on elsewhere: fade it out here.
+                        self.release(tap, key: key, to: 0)
+                    } else {
+                        if tap.spec.isMoved, routes[appKey] == tap.spec.deviceUID, !playingApps.contains(appKey) { self.hold(tap.spec) }
+                        self.stop(tap, key: key)
+                    }
+                } else if playing.contains(key) {
+                    self.release(tap, key: key, to: 1)
+                } else {
+                    self.stop(tap, key: key)
+                }
             }
             for (key, spec) in wanted {
-                if let tap = self.taps[key], tap.spec.processObjectIDs == spec.processObjectIDs, tap.spec.deviceUID == spec.deviceUID {
+                self.releasing[key] = nil
+                if let tap = self.taps[key], tap.spec.processObjectIDs == spec.processObjectIDs, tap.spec.isMoved == spec.isMoved {
                     tap.gain.set(spec.gain)
+                    tap.gain.movieOn.store(spec.movieMode, ordering: .relaxed)
                     continue
                 }
-                self.taps[key]?.destroy()
-                self.taps[key] = nil
+                // Start the replacement before stopping the old tap: with neither running, the app
+                // would play at full volume in between.
+                let old = self.taps.removeValue(forKey: key)
+                defer { old?.destroy() }
+                let isMoving = spec.isMoved ? Self.apps(alreadyPlaying).contains(spec.appKey)
+                    : self.taps.values.contains { $0.spec.appKey == spec.appKey && $0.spec.isMoved }
+                let startGain = AppVolumePlan.startGain(
+                    target: spec.gain,
+                    replacing: old.map { Float(bitPattern: $0.gain.level.load(ordering: .relaxed)) },
+                    wasPlaying: alreadyPlaying.contains(key),
+                    isMoving: isMoving
+                )
+                // Movie mode fades in the same way.
+                let startMovieMix = old.map { Float(bitPattern: $0.gain.movieLevel.load(ordering: .relaxed)) }
+                    ?? (spec.movieMode && !alreadyPlaying.contains(key) ? 1 : 0)
                 do {
-                    let tap = try ProcessTap(spec: spec)
+                    let tap = try ProcessTap(spec: spec, startGain: startGain, startMovieMix: startMovieMix)
                     self.taps[key] = tap
-                    Self.log.info("started tap \(key, privacy: .public) gain \(spec.gain) processes \(spec.processObjectIDs, privacy: .public) buffer \(tap.bufferFrames)")
+                    Self.log.info("started tap \(key, privacy: .public) gain \(startGain) → \(spec.gain) movie \(spec.movieMode) moved \(spec.isMoved) processes \(spec.processObjectIDs, privacy: .public) buffer \(tap.bufferFrames)")
                 } catch {
                     failures[spec.appKey] = String(describing: error)
                     Self.log.error("tap \(key, privacy: .public) failed: \(String(describing: error), privacy: .public)")
                 }
             }
+            self.dropHolds(playingApps: playingApps, routes: routes)
             self.updateStatsTimer()
             if let completion {
                 Task { @MainActor in completion(failures) }
@@ -57,8 +95,59 @@ public final class AppVolumeEngine: @unchecked Sendable {
         }
     }
 
+    /// The apps in a set of `TapSpec.key`s.
+    private static func apps(_ keys: Set<String>) -> Set<String> {
+        Set(keys.map { String($0.prefix { $0 != "|" }) })
+    }
+
+    /// Keeps a paused app silent until it plays again; see `ProcessTap.init(holding:)`.
+    private func hold(_ spec: TapSpec) {
+        do {
+            holds[spec.appKey] = try ProcessTap(holding: spec)
+            Self.log.info("holding \(spec.key, privacy: .public) while it's paused")
+        } catch {
+            Self.log.error("couldn't hold \(spec.key, privacy: .public): \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Lets go of apps that play again (their tap has taken over by now), no longer have that output, or quit.
+    private func dropHolds(playingApps: Set<String>, routes: [String: String]) {
+        guard !holds.isEmpty else { return }
+        let running = Set(AudioSystem.processObjectIDs())
+        for (appKey, tap) in holds
+        where playingApps.contains(appKey) || routes[appKey] != tap.spec.deviceUID || running.isDisjoint(with: tap.spec.processObjectIDs) {
+            tap.destroy()
+            holds[appKey] = nil
+        }
+    }
+
+    /// Fades the tap to full volume (the app then carries on by itself) or to silence (it moved to another
+    /// output), then removes it unless it was wanted again meanwhile.
+    private func release(_ tap: ProcessTap, key: String, to level: Float) {
+        tap.gain.set(level)
+        if level > 0 { tap.gain.movieOn.store(false, ordering: .relaxed) }
+        guard releasing[key] == nil else { return }
+        let token = UUID()
+        releasing[key] = token
+        queue.asyncAfter(deadline: .now() + TapGain.fadeSeconds + 0.1) { [weak self] in
+            guard let self, self.releasing[key] == token, let tap = self.taps[key] else { return }
+            self.stop(tap, key: key)
+            self.updateStatsTimer()
+        }
+    }
+
+    private func stop(_ tap: ProcessTap, key: String) {
+        tap.destroy()
+        taps[key] = nil
+        releasing[key] = nil
+        Self.log.info("stopped tap \(key, privacy: .public) at gain \(Float(bitPattern: tap.gain.level.load(ordering: .relaxed)))")
+    }
+
     public func stopAll() {
         queue.sync {
+            releasing = [:]
+            holds.values.forEach { $0.destroy() }
+            holds = [:]
             taps.values.forEach { $0.destroy() }
             taps = [:]
             updateStatsTimer()

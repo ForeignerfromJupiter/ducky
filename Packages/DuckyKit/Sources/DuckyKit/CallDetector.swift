@@ -2,7 +2,7 @@ import Foundation
 
 /// Whether a call is going on, and which apps are in it. Any app using a microphone counts —
 /// WhatsApp, Slack, Zoom, Teams, Meet in a browser, Granola, apps installed later — except
-/// background processes, dictation tools (`DictationApps`) and apps the user excluded.
+/// background processes, dictation tools and AI assistants (`DictationApps`) and apps the user excluded.
 public struct CallState: Equatable, Sendable {
     /// App key (bundle ID) → display name of each app using the mic.
     public var callApps: [String: String]

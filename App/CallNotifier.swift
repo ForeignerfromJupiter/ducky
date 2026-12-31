@@ -14,6 +14,9 @@ final class CallNotifier: NSObject, UNUserNotificationCenterDelegate {
     var onSwitch: (() -> Void)?
     var onDismiss: (() -> Void)?
     private var askedForPermission = false
+    /// Notices that may be on screen. nil until the first removal, which also clears one left by an
+    /// earlier run; after that, removing something that isn't there does nothing.
+    private var postedNotices: Set<String>?
 
     override init() {
         super.init()
@@ -49,6 +52,7 @@ final class CallNotifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// A plain notice (no buttons), replaced by a later one with the same id.
     func postNotice(id: String, title: String, body: String) {
+        postedNotices = (postedNotices ?? []).union([id])
         Task {
             let center = UNUserNotificationCenter.current()
             if !askedForPermission {
@@ -63,6 +67,8 @@ final class CallNotifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func removeNotice(id: String) {
+        guard postedNotices?.contains(id) ?? true else { return }
+        postedNotices = (postedNotices ?? []).subtracting([id])
         let center = UNUserNotificationCenter.current()
         center.removeDeliveredNotifications(withIdentifiers: [id])
         center.removePendingNotificationRequests(withIdentifiers: [id])

@@ -106,3 +106,13 @@ struct UpdateInstallerTests {
         #expect(try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8)).installUpdatesAutomatically)
     }
 }
+
+@Suite("Update schedule")
+struct UpdateScheduleTests {
+    @Test func aFailedCheckIsRetriedSoonerThanTomorrow() {
+        #expect(UpdateSchedule.delay(afterFailures: 0) == .seconds(86_400))
+        #expect(UpdateSchedule.delay(afterFailures: 1) == .seconds(300))
+        #expect(UpdateSchedule.delay(afterFailures: 2) == .seconds(900))
+        #expect(UpdateSchedule.delay(afterFailures: 50) == .seconds(3600))
+    }
+}
